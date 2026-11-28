@@ -1,11 +1,15 @@
 extends Node
 
+const LanDiscovery := preload("res://network/lan_discovery.gd")
 const MatchState := preload("res://simulation/match_state.gd")
 
 signal lobby_changed(message: String)
 signal launch(settings: Dictionary)
 signal closed(message: String)
 signal command_rejected()
+signal server_list_changed()
+
+var discovery := LanDiscovery.new()
 
 var hosting: bool = false
 var online: bool = false
@@ -27,8 +31,8 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_server_disconnected)
 
 
-func host(port: int) -> Error:
-	if online or port < 1 or port > 65535:
+func host(port: int, title: String = "Лобби") -> Error:
+	if online or port < 1 or port > 65535 or port == LanDiscovery.DISCOVERY_PORT:
 		return ERR_INVALID_PARAMETER
 	var peer := ENetMultiplayerPeer.new()
 	var error := peer.create_server(port, 6)
@@ -37,9 +41,10 @@ func host(port: int) -> Error:
 	hosting = true
 	online = true
 	multiplayer.multiplayer_peer = peer
+	var advertised := discovery.advertise(port, title)
 	if not local_preference.is_empty():
 		preferences[1] = local_preference
-	lobby_changed.emit("Лобби открыто   ·   UDP %d" % port)
+	lobby_changed.emit("Лобби открыто   ·   UDP %d" % port if advertised else "Лобби открыто. Доступен вход по IP и порту %d." % port)
 	return OK
 
 
@@ -62,6 +67,8 @@ func leave() -> void:
 
 
 func _reset() -> void:
+	discovery.stop_advertising()
+	discovery.stop_searching()
 	state = null
 	online = false
 	hosting = false
@@ -196,6 +203,7 @@ func begin(map_id: String, participants: int, seed_value: int) -> bool:
 		"extra_humans": people.size() - 2
 	}
 	multiplayer.multiplayer_peer.refuse_new_connections = true
+	discovery.stop_advertising()
 	_begin_match.rpc(config)
 	return true
 
@@ -229,6 +237,9 @@ func issue(command: Dictionary) -> bool:
 
 
 func _process(delta: float) -> void:
+	var players := multiplayer.get_peers().size() + 1 if hosting else 0
+	if discovery.poll(players):
+		server_list_changed.emit()
 	if not playing or not hosting or state == null or not state.winner.is_empty():
 		return
 	var interval := 1.0 / state.ticks_per_second

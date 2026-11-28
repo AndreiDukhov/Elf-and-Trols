@@ -335,20 +335,19 @@ func building_anchor(cell: Vector2i) -> Vector2i:
 
 func _add_building(anchor: Vector2i, kind: String, owner: int) -> void:
 	var definition: Dictionary = content["buildings"][kind]
-	var width := int(definition["size"])
+	var area := _building_area(anchor, kind)
 	buildings[anchor] = {"kind": kind, "owner": owner, "level": 1, "health": float(definition.get("health", 0)), "xp_damage_left": float(definition.get("health", 0))}
 	if kind == "tree":
 		buildings[anchor]["wood"] = int(definition["wood"])
-	for z: int in range(int(definition.get("depth", width))):
-		for x: int in range(width):
+	for z: int in range(area.size.y):
+		for x: int in range(area.size.x):
 			_occupied[anchor + Vector2i(x, z)] = anchor
 
 
 func _remove_building(anchor: Vector2i) -> void:
-	var definition: Dictionary = content["buildings"][buildings[anchor]["kind"]]
-	var width := int(definition["size"])
-	for z: int in range(int(definition.get("depth", width))):
-		for x: int in range(width):
+	var area := _building_area(anchor, buildings[anchor]["kind"])
+	for z: int in range(area.size.y):
+		for x: int in range(area.size.x):
 			_occupied.erase(anchor + Vector2i(x, z))
 	upgrades.erase(anchor)
 	_building_income_remainders.erase(anchor)
@@ -380,6 +379,8 @@ func build_error(player_id: int, action: String, cell: Vector2i) -> String:
 		return "Требуется ратуша уровня %d" % int(definition["tech"])
 	if not _can_pay(player_id, _price(definition)):
 		return "Не хватает ресурсов"
+	if kind == "gate":
+		cell = terrain.gate_anchor_at(cell)
 	var area := _building_area(cell, kind)
 	for project: Dictionary in construction.values():
 		var reserved: Rect2i = project["area"]
@@ -420,6 +421,8 @@ func build_kind(action: String) -> String:
 
 
 func _apply_build(player_id: int, action: String, cell: Vector2i) -> bool:
+	if build_kind(action) == "gate":
+		cell = terrain.gate_anchor_at(cell)
 	if not build_error(player_id, action, cell).is_empty():
 		return false
 	if _occupied.has(cell):
@@ -444,7 +447,10 @@ func _apply_build(player_id: int, action: String, cell: Vector2i) -> bool:
 func _building_area(cell: Vector2i, kind: String) -> Rect2i:
 	var definition: Dictionary = content["buildings"][kind]
 	var width := int(definition["size"])
-	return Rect2i(cell, Vector2i(width, int(definition.get("depth", width))))
+	var footprint := Vector2i(width, int(definition.get("depth", width)))
+	if kind == "gate" and terrain.gate_rotated(cell):
+		footprint = Vector2i(footprint.y, footprint.x)
+	return Rect2i(cell, footprint)
 
 
 func _camp_exists(player_id: int) -> bool:
@@ -729,7 +735,7 @@ func _step_buildings() -> void:
 			continue
 		var center := hunter_building_point(anchor, building["kind"])
 		var attack_range := float(definition["range"]) + research_bonus(owner, "range")
-		if hunter.health <= 0.0 or center.distance_squared_to(hunter.position) > attack_range * attack_range:
+		if hunter.health <= 0.0 or center.distance_squared_to(hunter.position) > attack_range * attack_range or _hunter_hidden_from_elves():
 			continue
 		building["next_shot"] = tick + _ticks(float(definition["shot_interval"]) / (1.0 + research_bonus(owner, "rate")))
 		var damage := float(definition["damage"]) * (1.0 + research_bonus(owner, "damage") + (int(building["level"]) - 1) * 0.16)
@@ -769,6 +775,10 @@ func outpost_center() -> Vector2:
 func hunter_at_outpost() -> bool:
 	var hunter: Unit = units[2]
 	return hunter.position.distance_to(outpost_center()) <= float(hunter_outpost["healing_radius"])
+
+
+func shop_unlock_level(shop: String) -> int:
+	return int(hunter_outpost["shops"].get(shop, {}).get("requires", 1))
 
 
 func shop_in_range(shop: String) -> bool:
@@ -814,6 +824,9 @@ func item_buy_error(item: String, slot: int = -1) -> String:
 		return "Собирается из компонентов"
 	if not shop_in_range(definition["shop"]):
 		return "Подойди к нужной лавке"
+	var level := shop_unlock_level(definition["shop"])
+	if hero.level < level:
+		return "Требуется уровень %d" % level
 	if hunter_inventory.has(item) and not definition.has("consume"):
 		return "Этот артефакт уже в сумке"
 	if slot == -1:
@@ -937,9 +950,7 @@ func _attack_area(order: Dictionary) -> Rect2:
 		var cell: Vector2i = order["cell"]
 		if not buildings.has(cell) or buildings[cell]["kind"] in ["tree", "shop"]:
 			return Rect2()
-		var definition: Dictionary = content["buildings"][buildings[cell]["kind"]]
-		var width := float(definition["size"])
-		return Rect2(Vector2(cell), Vector2(width, float(definition.get("depth", width))))
+		return Rect2(_building_area(cell, buildings[cell]["kind"]))
 	var unit: Unit = units[order["target_player"]]
 	var half := Vector2.ONE * (float(unit.size) * 0.5)
 	return Rect2(unit.position - half, half * 2.0) if unit.health > 0.0 else Rect2()
@@ -1013,6 +1024,7 @@ func _step_hunter() -> void:
 	var duration := floori(exact_ticks)
 	_swing_tick_carry = exact_ticks - duration
 	var windup_fraction := float(hunter.definition["attack_windup_fraction"])
+	hunter.effects.erase("shadow")
 	_swing_start = tick
 	_swing_impact = tick + clampi(roundi(duration * windup_fraction), 1, duration - 1)
 	_swing_end = tick + duration
@@ -1515,7 +1527,7 @@ func _step_repairs() -> void:
 
 
 func elf_can_see(point: Vector2) -> bool:
-	if not hunt_started():
+	if not hunt_started() or (point.is_equal_approx(units[2].position) and _hunter_hidden_from_elves()):
 		return false
 	for id: int in units:
 		var unit: Unit = units[id]
@@ -1533,6 +1545,18 @@ func elf_can_see(point: Vector2) -> bool:
 		if point.distance_to(hunter_building_point(anchor, building["kind"])) <= reach:
 			return true
 	return false
+
+
+func _hunter_hidden_from_elves() -> bool:
+	var hunter: Unit = units[2]
+	if not hunter.has_effect("shadow", tick):
+		return false
+	for anchor: Vector2i in buildings:
+		if buildings[anchor]["kind"] == "watch":
+			var distance := hunter_building_point(anchor, "watch").distance_to(hunter.position)
+			if distance <= float(content["buildings"]["watch"]["sight"]):
+				return false
+	return true
 
 
 func hunter_sees_elf(id: int) -> bool:
@@ -1617,11 +1641,13 @@ func _cast(player_id: int, key: String, command: Dictionary) -> bool:
 			if not area.has_area() or not _attack_visible(enemy, area) or _distance_to_area(unit.position, area) > reach * reach or not _can_strike_height(unit.position, area):
 				return false
 			point = area.get_center()
+			unit.effects.erase("shadow")
 			if enemy.has("target_player"):
 				_hit_elf(target, power)
 			else:
 				_hit_structure(enemy["cell"], power)
 		"roar", "quake":
+			unit.effects.erase("shadow")
 			for anchor: Vector2i in buildings.keys():
 				var building: Dictionary = buildings[anchor]
 				var center := hunter_building_point(anchor, building["kind"])
@@ -1682,6 +1708,10 @@ func _cast(player_id: int, key: String, command: Dictionary) -> bool:
 					building["health"] = minf(building_max_health(building), float(building["health"]) + power)
 				else:
 					return false
+		"shadow":
+			hunter_attack.clear()
+			_swing_order.clear()
+			unit.apply_effect(key, 1.0, tick + duration)
 		_:
 			if key == "instinct":
 				power = reach

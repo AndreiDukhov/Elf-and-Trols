@@ -29,6 +29,7 @@ func configure(simulation: MatchState, stat_row: HBoxContainer) -> void:
 	heading = _label("Способности", 13, Color("#d0dbd0"))
 	box.add_child(heading)
 	hunter_grid = _action_grid(box)
+	hunter_grid.columns = 5
 	elf_grid = _action_grid(box)
 	building_panel = VBoxContainer.new()
 	building_panel.add_theme_constant_override("separation", 3)

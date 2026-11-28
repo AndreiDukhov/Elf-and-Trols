@@ -131,7 +131,10 @@ func refresh(enabled: bool) -> void:
 	if selected_shop.is_empty():
 		return
 	var help := "Перетащи артефакт в свободный слот"
-	if occupied == bag_slots.size():
+	var required_level := simulation.shop_unlock_level(selected_shop)
+	if simulation.hero.level < required_level:
+		help = "Откроется на уровне %d" % required_level
+	elif occupied == bag_slots.size():
 		help = "Сумка заполнена"
 	if shop_hint.text != help:
 		shop_hint.text = help
@@ -221,6 +224,16 @@ func _description(definition: Dictionary) -> String:
 	if definition.has("speed_bonus"):
 		text += "
 +%s к скорости" % definition["speed_bonus"]
+	if definition.has("siege_bonus"):
+		text += "\n+%d%% урона по укреплениям" % roundi(float(definition["siege_bonus"]) * 100.0)
+	if definition.has("penetration"):
+		text += "\nИгнорирует %s брони" % definition["penetration"]
+	if definition.has("critical"):
+		text += "\n%d%% шанс критического удара" % roundi(float(definition["critical"]) * 100.0)
+	if definition.has("magic_resist"):
+		text += "\n%d%% сопротивления магии" % roundi(float(definition["magic_resist"]) * 100.0)
+	if definition.has("slow_resist"):
+		text += "\n%d%% сопротивления замедлению" % roundi(float(definition["slow_resist"]) * 100.0)
 	return text
 
 

@@ -25,7 +25,7 @@ func configure(map_terrain: Terrain, size: int, outpost: Vector2) -> void:
 			var region := terrain.region_at(center)
 			var cliff := terrain.cliffs.has(cell)
 			var ramp := _is_ramp(region)
-			var curved := cliff or ramp or _is_ramp(terrain.region_at(center + Vector2.UP)) or _is_ramp(terrain.region_at(center + Vector2.DOWN))
+			var curved := cliff or ramp or _is_ramp(terrain.region_at(center + Vector2.UP)) or _is_ramp(terrain.region_at(center + Vector2.DOWN)) or _is_ramp(terrain.region_at(center + Vector2.LEFT)) or _is_ramp(terrain.region_at(center + Vector2.RIGHT))
 			var color := Color("#52634e")
 			if cliff:
 				color = Color("#807562")
@@ -250,7 +250,8 @@ func _trail_texture(size: int, outpost: Vector2i) -> ImageTexture:
 	var mask := Image.create_empty(size, size, false, Image.FORMAT_L8)
 	for site: Dictionary in terrain.sites:
 		var ramp: Rect2i = site["ramp"]
-		var start := Vector2i(ramp.end.x - 1, ramp.get_center().y)
+		var direction: Vector2i = site["direction"]
+		var start := ramp.get_center() + direction * 2
 		for cell: Vector2i in routes.get_id_path(start, outpost):
 			for z: int in range(-2, 3):
 				for x: int in range(-2, 3):

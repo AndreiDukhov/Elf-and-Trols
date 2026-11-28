@@ -2,6 +2,12 @@ extends Control
 
 const MATCH_SCENE := preload("res://view/match.tscn")
 
+var game_version := str(ProjectSettings.get_setting("application/config/version", ""))
+@onready var server_browser: CenterContainer = $ServerBrowser
+@onready var browser_content: VBoxContainer = $ServerBrowser/Panel/Margin/Content
+@onready var server_list: ItemList = $ServerBrowser/Panel/Margin/Content/List
+@onready var browser_join: Button = $ServerBrowser/Panel/Margin/Content/Actions/Join
+
 @onready var map_options: OptionButton = $Center/Panel/Margin/Content/Map/Size
 @onready var menu_content: VBoxContainer = $Center/Panel/Margin/Content
 @onready var role_options: OptionButton = $Center/Panel/Margin/Content/Role/Preference
@@ -33,6 +39,14 @@ func _ready() -> void:
 	menu_content.get_node("NetworkActions/Leave").pressed.connect(_leave)
 	lan.lobby_changed.connect(_network_status)
 	lan.launch.connect(_start_lan_match)
+	lan.server_list_changed.connect(_refresh_server_list)
+	$Version.text = "Версия %s" % game_version
+	menu_content.get_node("Browse").pressed.connect(_open_server_browser)
+	browser_content.get_node("Actions/Back").pressed.connect(_close_server_browser)
+	browser_join.pressed.connect(_join_selected)
+	server_list.item_selected.connect(func(index: int) -> void:
+		browser_join.disabled = not _compatible_room(index))
+	server_list.item_activated.connect(_join_room)
 
 
 func _start_match() -> void:
@@ -59,7 +73,9 @@ func _mount_match(bots: int, seed_value: int, map_id: String, networked: bool = 
 
 func _host() -> void:
 	var port := int(menu_content.get_node("NetworkAddress/Port").value)
-	if lan.host(port) != OK:
+	var name_field: LineEdit = menu_content.get_node("LobbyName")
+	var title := name_field.text.strip_edges()
+	if lan.host(port, title if not title.is_empty() else "Лобби") != OK:
 		_network_status("Не удалось открыть лобби на этом порту")
 
 
@@ -68,6 +84,75 @@ func _join() -> void:
 	var port := int(menu_content.get_node("NetworkAddress/Port").value)
 	if lan.join(address.text.strip_edges(), port) != OK:
 		_network_status("Проверь адрес и порт")
+
+
+func _open_server_browser() -> void:
+	$Center.hide()
+	server_browser.show()
+	if lan.discovery.search():
+		_refresh_server_list()
+	else:
+		browser_content.get_node("Status").text = "Не удалось начать поиск по локальной сети."
+
+
+func _close_server_browser() -> void:
+	lan.discovery.stop_searching()
+	server_list.clear()
+	browser_join.disabled = true
+	server_browser.hide()
+	$Center.show()
+
+
+func _refresh_server_list() -> void:
+	if not server_browser.visible:
+		return
+	var selected := server_list.get_selected_items()
+	var selected_id: String = server_list.get_item_metadata(selected[0]) if not selected.is_empty() else ""
+	server_list.clear()
+	browser_join.disabled = true
+	var rooms: Dictionary = lan.discovery.rooms
+	var ids := rooms.keys()
+	ids.sort()
+	for id: String in ids:
+		var room: Dictionary = rooms[id]["room"]
+		var index := server_list.add_item("%s  ·  %d/7  ·  v%s" % [room["name"], room["players"], room["version"]])
+		server_list.set_item_metadata(index, id)
+		var details := "%s:%d" % [room["address"], room["port"]]
+		if room["version"] != game_version:
+			details += " · Требуется версия %s" % room["version"]
+			server_list.set_item_custom_fg_color(index, Color(0.65, 0.65, 0.65))
+		elif int(room["players"]) >= 7:
+			details += " · Лобби заполнено"
+		server_list.set_item_tooltip(index, details)
+		if id == selected_id:
+			server_list.select(index)
+			browser_join.disabled = not _compatible_room(index)
+	browser_content.get_node("Status").text = "Поиск в локальной сети… Открытых лобби пока нет." if ids.is_empty() else "Выбери лобби и нажми «Войти в лобби»."
+
+
+func _compatible_room(index: int) -> bool:
+	var id: String = server_list.get_item_metadata(index)
+	var lobby: Dictionary = lan.discovery.rooms.get(id, {})
+	if lobby.is_empty():
+		return false
+	var room: Dictionary = lobby["room"]
+	return room["version"] == game_version and int(room["players"]) < 7
+
+
+func _join_selected() -> void:
+	var selected := server_list.get_selected_items()
+	if not selected.is_empty():
+		_join_room(selected[0])
+
+
+func _join_room(index: int) -> void:
+	if not _compatible_room(index):
+		return
+	var id: String = server_list.get_item_metadata(index)
+	var room: Dictionary = lan.discovery.rooms[id]["room"]
+	_close_server_browser()
+	if lan.join(room["address"], int(room["port"])) != OK:
+		_network_status("Не удалось подключиться к лобби")
 
 
 func _leave() -> void:
@@ -81,6 +166,8 @@ func _begin_lan() -> void:
 func _network_status(message: String) -> void:
 	menu_content.get_node("NetworkStatus").text = message
 	menu_content.get_node("Start").disabled = lan.online
+	menu_content.get_node("Browse").disabled = lan.online
+	menu_content.get_node("LobbyName").editable = not lan.online
 	menu_content.get_node("NetworkActions/Host").disabled = lan.online
 	menu_content.get_node("NetworkActions/Join").disabled = lan.online
 	menu_content.get_node("NetworkActions/Leave").disabled = not lan.online

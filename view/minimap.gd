@@ -40,8 +40,18 @@ func _draw() -> void:
 		var site: Dictionary = simulation.terrain.sites[index]
 		var hill: Rect2 = Rect2(site["area"])
 		var ramp: Rect2 = Rect2(site["ramp"])
-		draw_rect(_map_rect(hill), _lit(HILL, index * 2 + 1, visible))
-		draw_rect(_map_rect(hill), Color("#283831"), false, 1.0)
+		var b := float(site["bevel"])
+		var corner := hill.position
+		var far := hill.end
+		var outline := PackedVector2Array([
+			_pixel(corner + Vector2(b, 0)), _pixel(Vector2(far.x - b, corner.y)),
+			_pixel(Vector2(far.x, corner.y + b)), _pixel(far - Vector2(0, b)),
+			_pixel(far - Vector2(b, 0)), _pixel(Vector2(corner.x + b, far.y)),
+			_pixel(Vector2(corner.x, far.y - b)), _pixel(corner + Vector2(0, b))
+		])
+		draw_colored_polygon(outline, _lit(HILL, index * 2 + 1, visible))
+		outline.append(outline[0])
+		draw_polyline(outline, Color("#283831"), 1.0, true)
 		draw_rect(_map_rect(ramp), _lit(RAMP, index * 2, visible))
 
 	if player != 2:

@@ -11,31 +11,45 @@ func play_effect(key: String) -> void:
 
 
 func _synthesize(key: String) -> AudioStreamWAV:
+	# Short contact sounds: an impact excites decaying material resonances and broadband friction.
 	var preset: Array = {
-		"select": [530.0, 760.0, 0.10, 0.0, 0.26],
-		"command": [455.0, 340.0, 0.11, 0.12, 0.26],
-		"build": [285.0, 500.0, 0.20, 0.12, 0.38],
-		"upgrade": [385.0, 684.0, 0.31, 0.0, 0.39],
-		"gate": [165.0, 75.0, 0.24, 0.44, 0.42],
-		"hit": [174.0, 75.0, 0.15, 0.60, 0.47],
-		"tower": [640.0, 240.0, 0.13, 0.28, 0.34],
-		"release": [152.0, 247.0, 0.49, 0.08, 0.46],
-		"magic": [325.0, 770.0, 0.26, 0.06, 0.42]
-	}.get(key, [440.0, 360.0, 0.10, 0.0, 0.30])
-	var rate := 16000
-	var length := roundi(float(preset[2]) * rate)
+		"select": [0.075, [840, 1770, 3100], 0.021, 0.38, [0.0]],
+		"command": [0.095, [490, 1020, 2140], 0.032, 0.41, [0.0]],
+		"build": [0.29, [216, 531, 970], 0.048, 0.62, [0.0, 0.115, 0.19]],
+		"upgrade": [0.39, [910, 1840, 2820], 0.090, 0.33, [0.0, 0.108]],
+		"gate": [0.49, [113, 265, 531], 0.125, 0.82, [0.0, 0.04, 0.21, 0.36]],
+		"hit": [0.18, [103, 310, 742], 0.043, 0.75, [0.0, 0.018]],
+		"tower": [0.17, [320, 878, 1984], 0.038, 0.77, [0.0, 0.051]],
+		"release": [0.64, [90, 194, 382], 0.140, 0.48, [0.0, 0.27]],
+		"magic": [0.29, [315, 677, 1263], 0.081, 0.49, [0.0, 0.064]]
+	}.get(key, [0.1, [440, 700, 1510], 0.028, 0.32, [0.0]])
+	var rate := 22050
+	var length := roundi(float(preset[0]) * rate)
 	var bytes := PackedByteArray()
 	bytes.resize(length * 2)
-	var phase := 0.0
 	var random := RandomNumberGenerator.new()
 	random.seed = hash(key)
+	var noise_low := 0.0
+	var sustain := float(preset[2])
 	for index: int in range(length):
-		var age := float(index) / length
-		phase += TAU * lerpf(float(preset[0]), float(preset[1]), age) / rate
-		var noise := random.randf_range(-1.0, 1.0) * float(preset[3])
-		var envelope := minf(1.0, age * 50.0) * pow(1.0 - age, 2.0)
-		var tone := sin(phase) * 0.76 + sin(phase * 2.0) * 0.13 + noise * (1.0 - age)
-		bytes.encode_s16(index * 2, roundi(clampf(tone * envelope, -1.0, 1.0) * 15000 * float(preset[4])))
+		var time := float(index) / rate
+		var noise := random.randf_range(-1, 1)
+		noise_low = lerpf(noise_low, noise, 0.21)
+		var sum := 0.0
+		for impact: float in preset[4]:
+			var elapsed := time - impact
+			if elapsed < 0.0:
+				break
+			var attack := minf(elapsed * 2600, 1.0)
+			var detail := 0.0
+			for mode: int in range(preset[1].size()):
+				var frequency := float(preset[1][mode])
+				var damping := exp(-elapsed * (1.0 + mode * 0.37) / sustain)
+				detail += sin(TAU * frequency * elapsed) * damping / (2.5 + mode * 2)
+			var friction := (0.67 * noise_low + 0.33 * noise) * exp(-elapsed / (sustain * 0.48))
+			sum += attack * (detail + friction * float(preset[3])) / (1.0 + impact * 2.4)
+		var tail := clampf(float(length - index) / (rate * 0.031), 0, 1)
+		bytes.encode_s16(index * 2, roundi(clampf(sum * tail * 0.72, -0.98, 0.98) * 26000))
 	var sample := AudioStreamWAV.new()
 	sample.format = AudioStreamWAV.FORMAT_16_BITS
 	sample.mix_rate = rate

@@ -127,7 +127,7 @@ func _draw_ability(key: String) -> void:
 	elif key in ["regrowth", "emergency"]:
 		draw_rect(Rect2(21, 13, 6, 22), tint)
 		draw_rect(Rect2(13, 21, 22, 6), tint)
-	elif key in ["instinct", "hide"]:
+	elif key in ["instinct", "hide", "shadow"]:
 		_poly([Vector2(10, 24), Vector2(24, 16), Vector2(38, 24), Vector2(24, 32)], tint)
 		draw_circle(Vector2(24, 24), 4.0, Color("#344d50"))
 	else:

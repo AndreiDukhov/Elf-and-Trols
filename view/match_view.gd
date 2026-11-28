@@ -492,7 +492,10 @@ func _show_building_card() -> void:
 	var kind: String = building["kind"]
 	var width := float(definition["size"])
 	var center := simulation.hunter_building_point(anchor, kind)
-	_set_ring(_world(center), Vector2(width, float(definition.get("depth", width))))
+	var footprint := Vector2(width, float(definition.get("depth", width)))
+	if kind == "gate" and simulation.terrain.gate_rotated(anchor):
+		footprint = Vector2(footprint.y, footprint.x)
+	_set_ring(_world(center), footprint)
 	if kind == "shop":
 		var shop: Dictionary = simulation.hunter_outpost["shops"][building["shop"]]
 		_set_card(shop["name"], kind, 0.0, 0.0, "")
@@ -649,6 +652,10 @@ func _make_building_body(cell: Vector2i, building: Dictionary, memory: bool) -> 
 	if kind == "tree":
 		body.rotation.y = fposmod(float(cell.x * 19 + cell.y * 7), TAU)
 	if kind == "gate":
+		if simulation.terrain.gate_rotated(cell):
+			body.rotation.y = PI * 0.5
+			if body.has_meta("health"):
+				body.get_meta("health").rotation.y = -PI * 0.5
 		body.set_meta("gate_open", building["open"])
 		if building["open"]:
 			body.position.y += 3.0
@@ -701,6 +708,9 @@ func _update_ghost() -> void:
 	)
 	var anchor := simulation.building_anchor(cell) if removing else cell
 	var kind := simulation.build_kind(build_action)
+	if kind == "gate" and not removing:
+		anchor = simulation.terrain.gate_anchor_at(anchor)
+	ghost.rotation.y = PI * 0.5 if kind == "gate" and simulation.terrain.gate_rotated(anchor) else 0.0
 	var mesh: BoxMesh = ghost.mesh
 	ghost.position = _world(simulation.hunter_building_point(anchor, kind)) + Vector3.UP * mesh.size.y * 0.5
 	ghost.scale = Vector3.ONE * (1.04 if removing else 1.0)
@@ -1122,7 +1132,7 @@ func _effect_summary(unit: Unit) -> String:
 		"frost": "Холод", "poison": "Яд", "burn": "Горение", "hide": "Скрыт",
 		"escape": "Побег", "berserk": "Берсерк", "regrowth": "Регенерация",
 		"unbroken": "Несокрушимость", "shield": "Щит", "hasten": "Ускорение",
-		"tonic": "Настой", "charge": "Рывок", "instinct": "Чутьё", "shaken": "Ослаблен", "tools": "Набор ремонта"
+		"tonic": "Настой", "charge": "Рывок", "instinct": "Чутьё", "shaken": "Ослаблен", "shadow": "Невидимость", "tools": "Набор ремонта"
 	}
 	var names := PackedStringArray()
 	for key: String in labels:
@@ -1227,7 +1237,7 @@ func _refresh_combat_sounds() -> void:
 
 func _update_selection_layout(troll_view: bool) -> void:
 	var viewport_width := get_viewport().get_visible_rect().size.x
-	var right := minf(-384.0, 578.0 - viewport_width) if troll_view else minf(-245.0, 578.0 - viewport_width)
+	var right := minf(-432.0, 578.0 - viewport_width) if troll_view else minf(-245.0, 578.0 - viewport_width)
 	var top := -143.0
 	if selection_card.offset_right != right:
 		selection_card.offset_right = right
