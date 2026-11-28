@@ -1,0 +1,249 @@
+extends PanelContainer
+
+const MatchState = preload("res://simulation/match_state.gd")
+const RtsIcon = preload("res://view/rts_icon.gd")
+const Unit = preload("res://simulation/unit_state.gd")
+
+signal cast_requested(key: String)
+signal action_requested(key: String)
+
+var state: MatchState
+var abilities: Dictionary = {}
+var elf_abilities: Dictionary = {}
+var actions: Dictionary = {}
+var hunter_grid: GridContainer
+var elf_grid: GridContainer
+var building_panel: VBoxContainer
+var building_actions: Dictionary = {}
+var heading: Label
+var stats: Dictionary = {}
+var stats_grid: HBoxContainer
+
+
+func configure(simulation: MatchState, stat_row: HBoxContainer) -> void:
+	state = simulation
+	stats_grid = stat_row
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	add_child(box)
+	heading = _label("Способности", 13, Color("#d0dbd0"))
+	box.add_child(heading)
+	hunter_grid = _action_grid(box)
+	elf_grid = _action_grid(box)
+	building_panel = VBoxContainer.new()
+	building_panel.add_theme_constant_override("separation", 3)
+	box.add_child(building_panel)
+	_building_action("upgrade", "Улучшить [4]")
+	_building_action("gate", "Ворота [8]")
+	_building_action("repair_selected", "Ремонт")
+	_building_action("research_menu", "Исследования")
+	_building_action("shop_menu", "Открыть лавку")
+	_building_action("remove", "Снос [3]")
+	_building_action("return", "К эльфу")
+	for key: String in state.content["hero"]["abilities"]:
+		var definition := state.ability_definition(2, key)
+		abilities[key] = _ability_cell(hunter_grid, key, definition["key"], 43)
+	var controls: Array[Array] = [
+		["build", "camp", "9", "Строительство [9]\nОткрывает каталог сооружений."],
+		["repair", "stat:regen", "", "Ремонт\nВыбери повреждённое союзное сооружение."],
+	]
+	for entry: Array in controls:
+		_add_action(entry)
+	for key: String in state.content["elf_abilities"]:
+		elf_abilities[key] = _ability_cell(elf_grid, key, state.content["elf_abilities"][key]["key"], 33)
+	_add_action(["remove", "remove", "3", "Снос [3]\nВыбери своё сооружение для сноса."])
+	_add_action(["ping", "signal", "", "Сигнал\nУкажи точку на карте для союзников."])
+
+	_add_stat("power", "Урон за удар")
+	_add_stat("tempo", "Скорость атаки")
+	_add_stat("armor", "Броня")
+	_add_stat("regen", "Регенерация здоровья")
+	_add_stat("move", "Скорость передвижения")
+	_add_stat("mana", "Регенерация маны")
+	_add_stat("work", "Время строительства")
+
+
+func _action_grid(parent: Control) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	parent.add_child(grid)
+	return grid
+
+
+func _ability_cell(parent: GridContainer, key: String, shortcut: String, height: int) -> Dictionary:
+	var cell := _icon_cell(parent, "ability:" + key, shortcut, height)
+	cell["button"].pressed.connect(cast_requested.emit.bind(key))
+	return cell
+
+
+func _add_action(entry: Array) -> void:
+	var cell := _icon_cell(elf_grid, entry[1], entry[2], 33)
+	cell["button"].tooltip_text = entry[3]
+	cell["button"].pressed.connect(action_requested.emit.bind(entry[0]))
+	actions[entry[0]] = cell["button"]
+
+
+func _icon_cell(parent: GridContainer, mark: String, shortcut: String, height: int) -> Dictionary:
+	var button := Button.new()
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(44, height)
+	button.add_theme_stylebox_override("normal", _tile(Color("#202f34"), Color("#49625d")))
+	button.add_theme_stylebox_override("hover", _tile(Color("#334946"), Color("#85aea0")))
+	button.add_theme_stylebox_override("pressed", _tile(Color("#3f5851"), Color("#a7c5b0")))
+	button.add_theme_stylebox_override("disabled", _tile(Color("#192328"), Color("#344541")))
+	parent.add_child(button)
+	var icon := RtsIcon.new()
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.position = Vector2((44.0 - height) * 0.5 + 3.0, 3.0)
+	icon.size = Vector2.ONE * (height - 7.0)
+	icon.show_mark(mark)
+	button.add_child(icon)
+	var hotkey := _label(shortcut, 11, Color("#e3e3d5"))
+	hotkey.position = Vector2(3, 0)
+	button.add_child(hotkey)
+	var badge := _label("", 10, Color("#e8d6a5"))
+	badge.position = Vector2(27, height - 17)
+	button.add_child(badge)
+	return {"button": button, "icon": icon, "badge": badge}
+
+
+func refresh(player_id: int, selected_id: int, enabled: bool, building: Dictionary) -> void:
+	visible = enabled
+	var troll := player_id == 2
+	var show_building := not troll and not building.is_empty()
+	heading.text = state.content["buildings"][building["kind"]]["name"] if show_building else ("Способности" if troll else "Приказы и способности")
+	hunter_grid.visible = troll
+	elf_grid.visible = not troll and not show_building
+	building_panel.visible = show_building
+	if show_building:
+		_refresh_building_actions(player_id, building)
+	stats_grid.visible = selected_id != 0
+	if selected_id != 0:
+		for stat: String in stats:
+			stats[stat]["tile"].visible = stat in (["power", "tempo", "armor", "regen", "move"] if selected_id == 2 else ["move", "mana", "work"])
+		_set_stat("move", "%.1f" % state.movement_speed(selected_id), "%.2f кл/с" % state.movement_speed(selected_id))
+		if selected_id == 2:
+			_set_stat("power", str(snappedf(state.hunter_attack_power(), 0.1)), "%.1f за удар" % state.hunter_attack_power())
+			_set_stat("tempo", "%.2f" % state.hunter_attack_speed(), "%.2f удара/с" % state.hunter_attack_speed())
+			_set_stat("armor", "%.0f" % state.hunter_armor(), "%.0f · −%.0f%% физического урона" % [state.hunter_armor(), state.hunter_armor_reduction() * 100.0])
+			_set_stat("regen", str(snappedf(state.hunter_regeneration(), 0.1)), "%.1f ХП/с" % state.hunter_regeneration())
+		else:
+			var mana := float(state.content["hero"]["mana_per_second"])
+			var construction_time := float(state.construction_ticks) / state.ticks_per_second
+			_set_stat("mana", "%.0f" % mana, "%.0f маны/с" % mana)
+			_set_stat("work", "%.1f" % construction_time, "%.1f с после подхода" % construction_time)
+	if not enabled or show_building:
+		return
+	var cells := abilities if troll else elf_abilities
+	for key: String in cells:
+		_refresh_ability(player_id, key, cells[key])
+
+
+func _building_action(key: String, text: String) -> void:
+	var button := Button.new()
+	button.text = text
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size.y = 24
+	button.add_theme_font_size_override("font_size", 13)
+	button.add_theme_stylebox_override("normal", _tile(Color("#202f34"), Color("#49625d")))
+	button.add_theme_stylebox_override("hover", _tile(Color("#334946"), Color("#85aea0")))
+	button.add_theme_stylebox_override("disabled", _tile(Color("#192328"), Color("#344541")))
+	button.pressed.connect(action_requested.emit.bind(key))
+	building_panel.add_child(button)
+	building_actions[key] = button
+
+
+func _refresh_building_actions(player_id: int, building: Dictionary) -> void:
+	var owner := int(building["owner"])
+	var kind: String = building["kind"]
+	var own := owner == player_id
+	var repair: Button = building_actions["repair_selected"]
+	repair.visible = owner > 0 and owner != 2
+	repair.disabled = float(building["health"]) >= state.building_max_health(building)
+	repair.tooltip_text = "Ремонт\nЭльф подойдёт к зданию и будет чинить его за золото."
+	building_actions["upgrade"].visible = own
+	building_actions["gate"].visible = own and kind == "gate"
+	building_actions["research_menu"].visible = own and kind == "research"
+	building_actions["shop_menu"].visible = own and kind == "elf_shop"
+	building_actions["remove"].visible = own
+	building_actions["remove"].tooltip_text = "Включает режим сноса. Затем щёлкни по своему сооружению."
+
+
+func _refresh_ability(player_id: int, key: String, cell: Dictionary) -> void:
+	var unit: Unit = state.units[player_id]
+	var definition := state.ability_definition(player_id, key)
+	var rank := int(state.hero.skills.get(key, 0)) if player_id == 2 else maxi(1, state.tech_level(player_id))
+	var remains := maxi(0, int(unit.cooldowns.get(key, 0)) - state.tick)
+	var error := state.ability_error(player_id, key)
+	var icon: RtsIcon = cell["icon"]
+	icon.modulate = Color.WHITE if error.is_empty() else Color("#778581")
+	var badge: Label = cell["badge"]
+	var count := ceili(float(remains) / state.ticks_per_second)
+	badge.text = str(count) if remains > 0 else (str(rank) if rank > 0 else "—")
+	var tip := "%s   [%s]\n%s\nМана: %d   ·   Перезарядка: %.1f с" % [
+		definition["name"], definition["key"], definition["description"], int(definition["mana"]),
+		state.ability_cooldown(player_id, key)
+	]
+	if definition.has("range"):
+		tip += "\nДальность: %s клеток" % float(definition["range"])
+	if definition.has("duration"):
+		tip += "\nДлительность: %s с" % float(definition["duration"])
+	if rank == 0:
+		tip += "\nТребуется уровень %d. Изучение в меню «Навыки»." % int(definition["requires"])
+	elif remains > 0:
+		tip += "\nОсталось %.1f с" % (float(remains) / state.ticks_per_second)
+	elif not error.is_empty():
+		tip += "\n" + error
+	var button: Button = cell["button"]
+	if button.tooltip_text != tip:
+		button.tooltip_text = tip
+
+
+func _add_stat(key: String, title: String) -> void:
+	var tile := PanelContainer.new()
+	tile.add_theme_stylebox_override("panel", _tile(Color("#18262a"), Color("#334844")))
+	tile.mouse_filter = Control.MOUSE_FILTER_STOP
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 2)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tile.add_child(row)
+	var mark := RtsIcon.new()
+	mark.custom_minimum_size = Vector2(20, 20)
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mark.show_mark("ability:hasten" if key == "work" else "stat:" + key)
+	row.add_child(mark)
+	var value := _label("", 12, Color("#e1e8ce"))
+	row.add_child(value)
+	stats_grid.add_child(tile)
+	stats[key] = {"tile": tile, "value": value, "title": title}
+
+
+func _set_stat(key: String, text: String, description: String) -> void:
+	var tile: PanelContainer = stats[key]["tile"]
+	var value: Label = stats[key]["value"]
+	value.text = text
+	tile.tooltip_text = "%s  ·  %s" % [stats[key]["title"], description]
+
+
+func _label(text: String, size_value: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", size_value)
+	label.add_theme_color_override("font_color", color)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label
+
+
+func _tile(color: Color, border: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.border_color = border
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 4
+	style.content_margin_right = 4
+	style.content_margin_top = 2
+	style.content_margin_bottom = 2
+	return style

@@ -1,0 +1,185 @@
+extends Control
+
+const MatchState = preload("res://simulation/match_state.gd")
+const RtsCamera = preload("res://view/rts_camera.gd")
+
+signal ping(point: Vector2)
+
+const FRAME := Color("#718581")
+const LAND := Color("#52665a")
+const HILL := Color("#899663")
+const RAMP := Color("#aa946d")
+const TROLL := Color("#fa9461")
+const ALLY := Color("#a2e2c7")
+
+var simulation: MatchState
+var camera: RtsCamera
+var player: int = 1
+var dragging: bool = false
+
+
+func configure(state: MatchState, map_camera: RtsCamera) -> void:
+	simulation = state
+	camera = map_camera
+
+
+func refresh(active_player: int) -> void:
+	player = active_player
+	queue_redraw()
+
+
+func _draw() -> void:
+	if simulation == null:
+		return
+	var area := _area()
+	draw_rect(Rect2(Vector2.ZERO, size), Color("#162327"))
+	draw_rect(area, LAND)
+	var hunter: RefCounted = simulation.units[2]
+	var visible := simulation.terrain.visible_regions(hunter.position)
+	for index: int in range(simulation.terrain.sites.size()):
+		var site: Dictionary = simulation.terrain.sites[index]
+		var hill: Rect2 = Rect2(site["area"])
+		var ramp: Rect2 = Rect2(site["ramp"])
+		draw_rect(_map_rect(hill), _lit(HILL, index * 2 + 1, visible))
+		draw_rect(_map_rect(hill), Color("#283831"), false, 1.0)
+		draw_rect(_map_rect(ramp), _lit(RAMP, index * 2, visible))
+
+	if player != 2:
+		_draw_unexplored()
+	var scale_factor := area.size.x / float(simulation.size)
+	draw_arc(_pixel(simulation.outpost_center()), float(simulation.hunter_outpost["healing_radius"]) * scale_factor, 0, TAU, 24, Color("#a6d9af"), 1.2, true)
+	for cell: Vector2i in simulation.buildings:
+		var building: Dictionary = simulation.buildings[cell]
+		var point := simulation.hunter_building_point(cell, building["kind"])
+		if player == 2 and not simulation.hunter_can_see(point):
+			continue
+		if player != 2 and building["kind"] == "tree":
+			if not simulation.elf_explored.has(Vector2i(point / float(simulation.elf_fog_cell_size()))):
+				continue
+		_mark_building(point, building)
+	if player == 2:
+		for cell: Vector2i in simulation.hunter_memory:
+			var snapshot: Dictionary = simulation.hunter_memory[cell]
+			var point := simulation.hunter_building_point(cell, snapshot["kind"])
+			if not simulation.hunter_can_see(point):
+				_mark_building(point, snapshot, true)
+
+	for id: int in simulation.units:
+		var unit: RefCounted = simulation.units[id]
+		if unit.health <= 0.0:
+			continue
+		if player == 2 and id != 2 and not simulation.hunter_sees_elf(id):
+			continue
+		if player != 2 and id == 2 and not simulation.elf_can_see(unit.position):
+			continue
+		var point := _pixel(unit.position)
+		draw_circle(point, 4.0 if id == player else 3.2, Color("#122126"), true, -1.0, true)
+		draw_circle(point, 2.7 if id == player else 2.0, TROLL if id == 2 else ALLY, true, -1.0, true)
+	if player != 2:
+		for alert: Dictionary in simulation.alerts.values():
+			var point: Vector2 = alert["point"]
+			var color := Color("#ffa776") if alert["kind"] == "attack" else Color("#a9ffdd")
+			var radius := 4.0 + 2.0 * sin(float(simulation.tick) * 0.18)
+			draw_arc(_pixel(point), radius, 0, TAU, 20, color, 1.7, true)
+	_draw_camera()
+	draw_rect(area, FRAME, false, 1.0)
+
+
+func _mark_building(point: Vector2, building: Dictionary, remembered: bool = false) -> void:
+	var kind: String = building["kind"]
+	var color := Color("#c7c7a6")
+	var width := 3.0
+	match kind:
+		"shop":
+			color = Color(simulation.hunter_outpost["shops"][building["shop"]]["color"])
+		"tree":
+			color = Color("#39594a")
+			width = 2.1
+		"camp":
+			color = Color("#d5d8ad")
+			width = 4.8
+		"gate":
+			color = Color("#d9ad73") if not building["open"] else Color("#a2c4ac")
+	if remembered:
+		color = color.lerp(Color("#667783"), 0.62)
+	draw_rect(Rect2(_pixel(point) - Vector2.ONE * width * 0.5, Vector2.ONE * width), color)
+
+
+func _lit(color: Color, region: int, visible: Array[int]) -> Color:
+	if player != 2 or visible.has(region):
+		return color
+	return color.darkened(0.33 if simulation.hunter_explored.has(region) else 0.66)
+
+
+func _draw_camera() -> void:
+	var viewport := get_viewport_rect()
+	var screen_corners: Array[Vector2] = [
+		viewport.position, Vector2(viewport.end.x, viewport.position.y),
+		viewport.end, Vector2(viewport.position.x, viewport.end.y)
+	]
+	var outline := PackedVector2Array()
+	for corner: Vector2 in screen_corners:
+		var point: Variant = camera.ground_at(corner)
+		if point is Vector3:
+			var world := Vector2(point.x, point.z).clamp(Vector2.ZERO, Vector2.ONE * simulation.size)
+			outline.append(_pixel(world))
+	if outline.size() == 4:
+		outline.append(outline[0])
+		draw_polyline(outline, Color("#e9ecdd"), 1.0, true)
+
+
+func _area() -> Rect2:
+	return Rect2(Vector2(5, 5), size - Vector2(10, 10))
+
+
+func _pixel(world: Vector2) -> Vector2:
+	var area := _area()
+	return area.position + world / float(simulation.size) * area.size
+
+
+func _map_rect(world_rect: Rect2) -> Rect2:
+	var scale_factor := _area().size / float(simulation.size)
+	return Rect2(_pixel(world_rect.position), world_rect.size * scale_factor)
+
+
+func _gui_input(event: InputEvent) -> void:
+	if simulation == null:
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed and event.ctrl_pressed and player != 2:
+			ping.emit(_world_point(event.position))
+			accept_event()
+			return
+		dragging = event.pressed
+		if dragging:
+			_recenter(event.position)
+		accept_event()
+	elif event is InputEventMouseMotion and dragging:
+		_recenter(event.position)
+		accept_event()
+
+
+func _recenter(point: Vector2) -> void:
+	camera.set_focus(_world_point(point))
+	queue_redraw()
+
+
+func _world_point(point: Vector2) -> Vector2:
+	var area := _area()
+	var relative := ((point - area.position) / area.size).clamp(Vector2.ZERO, Vector2.ONE)
+	return relative * (float(simulation.size) - 0.01)
+
+
+func _draw_unexplored() -> void:
+	var step := simulation.elf_fog_cell_size()
+	var count := ceili(float(simulation.size) / step)
+	for z: int in range(count):
+		var start := -1
+		for x: int in range(count + 1):
+			var hidden := x < count and not simulation.elf_explored.has(Vector2i(x, z))
+			if hidden and start < 0:
+				start = x
+			elif not hidden and start >= 0:
+				var rect := Rect2(start * step, z * step, (x - start) * step, step)
+				draw_rect(_map_rect(rect), Color(0.025, 0.055, 0.066, 0.55))
+				start = -1

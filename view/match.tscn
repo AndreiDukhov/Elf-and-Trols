@@ -1,0 +1,295 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://view/match_view.gd" id="1"]
+[ext_resource type="Script" path="res://view/rts_camera.gd" id="2"]
+
+[ext_resource type="Script" path="res://view/hunter_trade.gd" id="3"]
+
+[ext_resource type="Script" path="res://view/minimap.gd" id="4"]
+
+[ext_resource type="Script" path="res://view/rts_icon.gd" id="5"]
+
+[ext_resource type="Script" path="res://view/tactics_panel.gd" id="6"]
+
+[ext_resource type="Script" path="res://view/hunter_hud.gd" id="7"]
+
+[sub_resource type="StyleBoxFlat" id="Dock"]
+bg_color = Color(0.069, 0.112, 0.127, 0.985)
+border_width_top = 2
+border_color = Color(0.38, 0.49, 0.47, 1)
+
+[sub_resource type="StyleBoxFlat" id="Card"]
+content_margin_left = 12.0
+content_margin_top = 10.0
+content_margin_right = 12.0
+content_margin_bottom = 10.0
+bg_color = Color(0.10, 0.16, 0.17, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.25, 0.34, 0.33, 1)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+
+[sub_resource type="StyleBoxFlat" id="HealthBase"]
+bg_color = Color(0.070, 0.115, 0.125, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[sub_resource type="StyleBoxFlat" id="HealthFill"]
+bg_color = Color(0.46, 0.76, 0.61, 1)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[sub_resource type="Environment" id="Environment"]
+background_mode = 1
+background_color = Color(0.18, 0.28, 0.3, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.80, 0.87, 0.95, 1)
+ambient_light_energy = 0.52
+ssao_enabled = true
+ssao_radius = 1.5
+fog_enabled = true
+fog_light_color = Color(0.41, 0.53, 0.52, 1)
+fog_density = 0.0028
+
+[node name="Match" type="Node3D"]
+script = ExtResource("1")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-49, -37, 0)
+light_color = Color(1, 0.91, 0.77, 1)
+light_energy = 0.92
+shadow_enabled = true
+directional_shadow_max_distance = 100.0
+
+[node name="Camera3D" type="Camera3D" parent="."]
+current = true
+script = ExtResource("2")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Active" type="Label" parent="HUD"]
+offset_left = 18.0
+offset_top = 14.0
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 1)
+theme_override_constants/shadow_offset_y = 2
+
+[node name="Status" type="Label" parent="HUD"]
+offset_left = 18.0
+offset_top = 40.0
+theme_override_colors/font_color = Color(1, 0.75, 0.55, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 1)
+theme_override_constants/shadow_offset_y = 2
+
+[node name="EdgeScroll" type="CheckButton" parent="HUD"]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -306.0
+offset_top = 10.0
+offset_right = -18.0
+focus_mode = 0
+button_pressed = true
+text = "Прокрутка у края окна"
+
+[node name="Dock" type="Panel" parent="HUD"]
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -175.0
+theme_override_styles/panel = SubResource("Dock")
+
+[node name="Selection" type="PanelContainer" parent="HUD"]
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 174.0
+offset_top = -160.0
+offset_right = -432.0
+offset_bottom = -15.0
+grow_vertical = 0
+theme_override_styles/panel = SubResource("Card")
+
+[node name="Row" type="HBoxContainer" parent="HUD/Selection"]
+theme_override_constants/separation = 14
+
+[node name="Portrait" type="Control" parent="HUD/Selection/Row"]
+custom_minimum_size = Vector2(88, 88)
+size_flags_vertical = 4
+mouse_filter = 2
+script = ExtResource("5")
+
+[node name="Details" type="VBoxContainer" parent="HUD/Selection/Row"]
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="Info" type="Label" parent="HUD/Selection/Row/Details"]
+theme_override_colors/font_color = Color(0.93, 0.91, 0.82, 1)
+theme_override_font_sizes/font_size = 21
+text = "Нет выделения"
+
+[node name="Health" type="HBoxContainer" parent="HUD/Selection/Row/Details"]
+theme_override_constants/separation = 10
+
+[node name="Heart" type="Control" parent="HUD/Selection/Row/Details/Health"]
+custom_minimum_size = Vector2(18, 18)
+size_flags_vertical = 4
+mouse_filter = 2
+script = ExtResource("5")
+
+[node name="Bar" type="ProgressBar" parent="HUD/Selection/Row/Details/Health"]
+custom_minimum_size = Vector2(24, 8)
+size_flags_horizontal = 3
+size_flags_vertical = 4
+show_percentage = false
+theme_override_styles/background = SubResource("HealthBase")
+theme_override_styles/fill = SubResource("HealthFill")
+
+[node name="Value" type="Label" parent="HUD/Selection/Row/Details/Health"]
+theme_override_colors/font_color = Color(0.72, 0.87, 0.76, 1)
+theme_override_font_sizes/font_size = 14
+
+[node name="StatIcons" type="HBoxContainer" parent="HUD/Selection/Row/Details"]
+visible = false
+theme_override_constants/separation = 3
+mouse_filter = 2
+
+[node name="Stats" type="Label" parent="HUD/Selection/Row/Details"]
+theme_override_colors/font_color = Color(0.74, 0.80, 0.76, 1)
+theme_override_font_sizes/font_size = 14
+autowrap_mode = 2
+
+[node name="Time" type="Label" parent="HUD"]
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -44.0
+offset_top = 14.0
+offset_right = 44.0
+horizontal_alignment = 1
+mouse_filter = 2
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 1)
+theme_override_constants/shadow_offset_y = 2
+
+[node name="Trade" type="PanelContainer" parent="HUD"]
+visible = false
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -374.0
+offset_top = -132.0
+offset_right = -242.0
+offset_bottom = -15.0
+script = ExtResource("3")
+
+[node name="ShopStock" type="PanelContainer" parent="HUD"]
+visible = false
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -422.0
+offset_top = -181.0
+offset_right = -12.0
+offset_bottom = -181.0
+grow_horizontal = 0
+grow_vertical = 0
+
+[node name="HunterHud" type="PanelContainer" parent="HUD"]
+visible = false
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -230.0
+offset_top = -145.0
+offset_right = -12.0
+offset_bottom = -15.0
+grow_vertical = 0
+theme_override_styles/panel = SubResource("Card")
+script = ExtResource("7")
+
+[node name="Minimap" type="Control" parent="HUD"]
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 14.0
+offset_top = -160.0
+offset_right = 159.0
+offset_bottom = -15.0
+mouse_default_cursor_shape = 2
+script = ExtResource("4")
+
+[node name="Phase" type="Label" parent="HUD"]
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -150.0
+offset_top = 41.0
+offset_right = 150.0
+horizontal_alignment = 1
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.96, 0.84, 0.63, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 1)
+
+[node name="Development" type="HBoxContainer" parent="HUD"]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -330.0
+offset_top = 51.0
+offset_right = -14.0
+alignment = 2
+mouse_filter = 2
+
+[node name="Build" type="Button" parent="HUD/Development"]
+text = "Строительство"
+focus_mode = 0
+
+[node name="Skills" type="Button" parent="HUD/Development"]
+text = "Навыки"
+focus_mode = 0
+
+[node name="Stats" type="Button" parent="HUD/Development"]
+text = "Очки"
+focus_mode = 0
+
+[node name="Tactics" type="PanelContainer" parent="HUD"]
+visible = false
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -440.0
+offset_top = 95.0
+offset_right = -14.0
+offset_bottom = 339.0
+theme_override_styles/panel = SubResource("Card")
+script = ExtResource("6")
+
+[node name="Result" type="PanelContainer" parent="HUD"]
+visible = false
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -158.0
+offset_top = -58.0
+offset_right = 158.0
+offset_bottom = 58.0
+
+[node name="Content" type="VBoxContainer" parent="HUD/Result"]
+alignment = 1
+theme_override_constants/separation = 14
+
+[node name="Summary" type="Label" parent="HUD/Result/Content"]
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 25
+
+[node name="Menu" type="Button" parent="HUD/Result/Content"]
+text = "В меню"

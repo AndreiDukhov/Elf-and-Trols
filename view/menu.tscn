@@ -1,0 +1,143 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://view/menu.gd" id="1"]
+
+[node name="Menu" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color(0.064, 0.107, 0.093, 1)
+
+[node name="Center" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Panel" type="PanelContainer" parent="Center"]
+custom_minimum_size = Vector2(416, 0)
+layout_mode = 2
+
+[node name="Margin" type="MarginContainer" parent="Center/Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_top = 24
+theme_override_constants/margin_right = 28
+theme_override_constants/margin_bottom = 24
+
+[node name="Content" type="VBoxContainer" parent="Center/Panel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Title" type="Label" parent="Center/Panel/Margin/Content"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 27
+text = "Эльфы и тролль"
+
+[node name="Participants" type="HBoxContainer" parent="Center/Panel/Margin/Content"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Center/Panel/Margin/Content/Participants"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Участники"
+
+[node name="Count" type="SpinBox" parent="Center/Panel/Margin/Content/Participants"]
+layout_mode = 2
+min_value = 3.0
+max_value = 7.0
+value = 3.0
+
+[node name="Map" type="HBoxContainer" parent="Center/Panel/Margin/Content"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Center/Panel/Margin/Content/Map"]
+layout_mode = 2
+text = "Карта"
+
+[node name="Size" type="OptionButton" parent="Center/Panel/Margin/Content/Map"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Controls" type="Label" parent="Center/Panel/Margin/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.76, 0.84, 0.8, 1)
+text = "Tab переключает эльфа и тролля.
+За остальных эльфов играют боты.
+Камера вверх — стрелка ↑ или Shift+W."
+
+[node name="Start" type="Button" parent="Center/Panel/Margin/Content"]
+custom_minimum_size = Vector2(0, 39)
+layout_mode = 2
+text = "Начать локальный матч"
+
+
+[node name="Role" type="HBoxContainer" parent="Center/Panel/Margin/Content"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Center/Panel/Margin/Content/Role"]
+layout_mode = 2
+text = "Роль в LAN"
+
+[node name="Preference" type="OptionButton" parent="Center/Panel/Margin/Content/Role"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="NetworkAddress" type="HBoxContainer" parent="Center/Panel/Margin/Content"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Address" type="LineEdit" parent="Center/Panel/Margin/Content/NetworkAddress"]
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "IP хозяина"
+text = "127.0.0.1"
+
+[node name="Port" type="SpinBox" parent="Center/Panel/Margin/Content/NetworkAddress"]
+layout_mode = 2
+min_value = 1.0
+max_value = 65535.0
+value = 7350.0
+
+[node name="NetworkActions" type="HBoxContainer" parent="Center/Panel/Margin/Content"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Host" type="Button" parent="Center/Panel/Margin/Content/NetworkActions"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Создать LAN"
+
+[node name="Join" type="Button" parent="Center/Panel/Margin/Content/NetworkActions"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Подключиться"
+
+[node name="Begin" type="Button" parent="Center/Panel/Margin/Content/NetworkActions"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Старт LAN"
+disabled = true
+
+[node name="Leave" type="Button" parent="Center/Panel/Margin/Content/NetworkActions"]
+layout_mode = 2
+text = "Выйти"
+disabled = true
+
+[node name="NetworkStatus" type="Label" parent="Center/Panel/Margin/Content"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.65, 0.79, 0.75, 1)
+autowrap_mode = 2
+text = "Тролль выбирается случайно среди желающих. Если желающих нет, участвуют все."
