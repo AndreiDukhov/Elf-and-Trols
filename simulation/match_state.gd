@@ -1141,6 +1141,8 @@ func _check_victory() -> void:
 
 
 func hunter_can_see(point: Vector2) -> bool:
+	if not hunt_started():
+		return false
 	var hunter: Unit = units[2]
 	if not _hunter_contact.is_empty() and hunter.position == _hunter_contact["position"]:
 		if point.is_equal_approx(_hunter_contact["center"]):
@@ -1227,6 +1229,8 @@ func _step_gathering() -> void:
 
 
 func _update_hunter_memory() -> void:
+	if not hunt_started():
+		return
 	var hunter: Unit = units[2]
 	if not _hunter_contact.is_empty() and hunter.position != _hunter_contact["position"]:
 		_hunter_contact.clear()

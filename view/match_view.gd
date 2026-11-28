@@ -9,6 +9,7 @@ const HunterTrade = preload("res://view/hunter_trade.gd")
 const RtsIcon = preload("res://view/rts_icon.gd")
 const TacticsPanel = preload("res://view/tactics_panel.gd")
 const WorldHealth = preload("res://view/world_health.gd")
+const MatchSounds = preload("res://view/match_sounds.gd")
 const Unit = preload("res://simulation/unit_state.gd")
 const RtsCamera = preload("res://view/rts_camera.gd")
 
@@ -36,6 +37,9 @@ var terrain_view: TerrainView
 var construction_markers: Dictionary = {}
 var remembered_bodies: Dictionary = {}
 var income_popups: Dictionary = {}
+var ui_sounds: MatchSounds
+var combat_sounds: MatchSounds
+var last_combat_audio_tick: int = -1
 var tree_mesh := BoxMesh.new()
 
 var shop_mesh := BoxMesh.new()
@@ -70,6 +74,10 @@ var route_mesh := ImmediateMesh.new()
 
 
 func _ready() -> void:
+	ui_sounds = MatchSounds.new()
+	combat_sounds = MatchSounds.new()
+	add_child(ui_sounds)
+	add_child(combat_sounds)
 	if online_match:
 		active_player = get_node("/root/LanSession").local_player()
 		selected_player = active_player
@@ -136,6 +144,9 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not simulation.winner.is_empty():
 		return
+	if _hunter_blind():
+		if not (event is InputEventKey and event.keycode == KEY_TAB and event.pressed and not online_match):
+			return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var ability := _hotkey_ability(event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode)
 		if not ability.is_empty() and not event.shift_pressed:
@@ -249,6 +260,8 @@ func _issue_order(screen: Vector2) -> void:
 
 
 func _body_at(screen: Vector2) -> StaticBody3D:
+	if _hunter_blind():
+		return null
 	var origin := camera.project_ray_origin(screen)
 	var end := origin + camera.project_ray_normal(screen) * camera.far
 	var query := PhysicsRayQueryParameters3D.create(origin, end)
@@ -270,6 +283,7 @@ func _pick(screen: Vector2) -> void:
 	selected_building = null
 	if body == null:
 		return
+	ui_sounds.play_effect("select")
 	if body.has_meta("player_id"):
 		selected_player = int(body.get_meta("player_id"))
 	else:
@@ -387,9 +401,11 @@ func _refresh_view(alpha: float) -> void:
 	_refresh_visibility()
 	_refresh_income_popups(alpha)
 	_refresh_attacks()
+	_refresh_combat_sounds()
 	_refresh_game_status()
 	_refresh_ability_effects()
 	tactics.refresh()
+	minimap.visible = not _hunter_blind()
 	minimap.refresh(active_player)
 	var active: Unit = simulation.units[active_player]
 	$HUD/Active.text = "%s   ·   Золото %d" % [active.definition["name"], simulation.gold[active_player]]
@@ -502,6 +518,7 @@ func _show_building_card() -> void:
 			]
 		"gate":
 			stats += "   ·   " + ("Открыты" if building["open"] else "Закрыты")
+			stats += "\nБроня %.0f" % simulation.building_armor(building)
 			if simulation.gate_repairs.has(anchor):
 				stats += "   ·   Ремонт"
 		"camp":
@@ -600,8 +617,6 @@ func _make_building_body(cell: Vector2i, building: Dictionary, memory: bool) -> 
 	var mesh := _building_mesh(kind)
 	var color := Color("#bd8357") if kind == "plug" else Color("#9e9c8d")
 	match kind:
-		"gate":
-			color = Color("#ca9b5d")
 		"tower":
 			color = Color("#568b9d")
 		"camp":
@@ -610,6 +625,8 @@ func _make_building_body(cell: Vector2i, building: Dictionary, memory: bool) -> 
 			color = Color("#526d47")
 		"shop":
 			color = Color(simulation.hunter_outpost["shops"][building["shop"]]["color"])
+		"gate":
+			color = Color("#bd8854").lerp(Color("#a7bac3"), float(int(building["level"]) - 1) / maxf(1.0, float(definition["max_level"]) - 1.0))
 		"wall":
 			var palette: Array[Color] = [Color("#967d5d"), Color("#ad9576"), Color("#97a297"), Color("#768e99"), Color("#a296c7"), Color("#92c5b8")]
 			color = palette[clampi(int(building["level"]) - 1, 0, palette.size() - 1)]
@@ -721,18 +738,41 @@ func _cell_center(cell: Vector2i, width: int) -> Vector3:
 
 
 func _refresh_upgrade_button() -> void:
-	upgrade_button.disabled = true
-	upgrade_button.text = "Улучшить [4]"
-	upgrade_button.tooltip_text = "Улучшить [4]\nВыбери своё сооружение."
+	var presentation := _upgrade_presentation()
+	# Avoid resetting the pressed state between mouse-down and mouse-up.
+	if upgrade_button.disabled != presentation["disabled"]:
+		upgrade_button.disabled = presentation["disabled"]
+	if upgrade_button.text != presentation["text"]:
+		upgrade_button.text = presentation["text"]
+	if upgrade_button.tooltip_text != presentation["hint"]:
+		upgrade_button.tooltip_text = presentation["hint"]
+
+
+func _upgrade_presentation() -> Dictionary:
+	var view := {"disabled": true, "text": "Улучшить [4]", "hint": "Выбери своё сооружение."}
 	if selected_building == null or active_player == 2:
-		return
+		return view
 	var anchor: Vector2i = selected_building.get_meta("anchor")
 	var building := simulation.building_at(anchor)
 	if building.get("owner") != active_player:
-		return
+		return view
+	if simulation.upgrades.has(anchor):
+		var seconds := float(simulation.upgrades[anchor]["remaining"]) / simulation.ticks_per_second
+		view["text"] = "В работе · %.1f с" % seconds
+		view["hint"] = "Дождись окончания текущей работы."
+		return view
 	var definition: Dictionary = selected_building.get_meta("definition")
 	var level := int(building["level"])
 	var cost := simulation.upgrade_cost(active_player, anchor)
+	if cost < 0:
+		if level >= int(definition.get("max_level", 6)):
+			view["text"] = "Максимальный уровень"
+		elif building["kind"] == "wall":
+			view["text"] = "Нужна ратуша ур. %d" % ceili(float(level + 1) / 2.0)
+		else:
+			view["text"] = "Улучшение недоступно"
+		view["hint"] = view["text"]
+		return view
 	var effects := PackedStringArray()
 	for pair: Array in [["upgrade_health", "ХП"], ["upgrade_armor", "брони"], ["upgrade_income", "дохода/с"]]:
 		if float(definition.get(pair[0], 0.0)) > 0.0:
@@ -741,32 +781,17 @@ func _refresh_upgrade_button() -> void:
 		effects.append("+16% базового урона")
 	if building["kind"] == "camp":
 		effects.append("открывает следующий технологический уровень")
-	if simulation.upgrades.has(anchor):
-		var seconds := float(simulation.upgrades[anchor]["remaining"]) / simulation.ticks_per_second
-		upgrade_button.text = "В работе · %.1f с" % seconds
-		upgrade_button.tooltip_text = "Дождись окончания текущей работы."
-		return
-	if cost < 0:
-		if level >= int(definition.get("max_level", 6)):
-			upgrade_button.text = "Максимальный уровень"
-		elif building["kind"] == "wall":
-			var next_tier := ceili(float(level + 1) / 2.0)
-			upgrade_button.text = "Нужна ратуша ур. %d" % next_tier
-		else:
-			upgrade_button.visible = false
-		upgrade_button.tooltip_text = upgrade_button.text
-		return
 	var duration := float(simulation.upgrade_duration()) / simulation.ticks_per_second
-	var parameters := ", ".join(effects)
-	upgrade_button.tooltip_text = "%s · уровень %d → %d [4]\nЦена: %d золота   ·   %.1f с" % [
+	view["hint"] = "%s · уровень %d → %d [4]\nЦена: %d золота   ·   %.1f с" % [
 		definition["name"], level, level + 1, cost, duration
 	]
-	if not parameters.is_empty():
-		upgrade_button.tooltip_text += "\n" + parameters
-	upgrade_button.text = "Улучшить [4] · %d з." % cost
-	upgrade_button.disabled = simulation.gold[active_player] < cost
-	if upgrade_button.disabled:
-		upgrade_button.tooltip_text += "\nНе хватает %d золота." % (cost - int(simulation.gold[active_player]))
+	if not effects.is_empty():
+		view["hint"] += "\n" + ", ".join(effects)
+	view["text"] = "Улучшить [4] · %d з." % cost
+	view["disabled"] = simulation.gold[active_player] < cost
+	if view["disabled"]:
+		view["hint"] += "\nНе хватает %d золота." % (cost - int(simulation.gold[active_player]))
+	return view
 
 
 func _upgrade_selected() -> void:
@@ -833,16 +858,22 @@ func _refresh_building_bodies() -> void:
 	for cell: Vector2i in simulation.buildings:
 		if not building_bodies.has(cell):
 			_sync_building(cell)
+			if simulation.buildings[cell]["owner"] == active_player:
+				ui_sounds.play_effect("build")
 		else:
 			var node: StaticBody3D = building_bodies[cell]
 			var building: Dictionary = simulation.buildings[cell]
 			var gate_changed: bool = building["kind"] == "gate" and node.get_meta("gate_open") != building["open"]
-			var wall_changed: bool = building["kind"] == "wall" and int(node.get_meta("level")) != int(building["level"])
-			if gate_changed or wall_changed:
+			var level_changed := int(node.get_meta("level")) != int(building["level"])
+			if level_changed and building["owner"] == active_player:
+				ui_sounds.play_effect("upgrade")
+			if gate_changed or (level_changed and building["kind"] in ["wall", "gate"]):
 				var keep_selected := node == selected_building
 				_sync_building(cell)
 				if keep_selected:
 					selected_building = building_bodies[cell]
+			elif level_changed:
+				node.set_meta("level", int(building["level"]))
 
 
 func _make_outpost() -> void:
@@ -1076,6 +1107,11 @@ func _refresh_game_status() -> void:
 	$HUD/Phase.text = "%s   ·   Эльфы %d" % [phase, simulation.alive_elves()]
 	if hunting and not last_hunt_started:
 		$HUD/Status.text = "Тролль освобождён"
+		ui_sounds.play_effect("release")
+	$HUD/HunterBlackout.visible = _hunter_blind()
+	if _hunter_blind():
+		var seconds := ceili(float(simulation.preparation_ticks - simulation.tick) / simulation.ticks_per_second)
+		$HUD/HunterBlackout/Countdown.text = "Охота начнётся через %d с" % seconds
 	last_hunt_started = hunting
 	$HUD/Development/Build.visible = active_player != 2
 	$HUD/Development/Stats.visible = active_player == 2
@@ -1168,46 +1204,25 @@ func _refresh_ability_effects() -> void:
 
 
 func _play_ability_sound(key: String) -> void:
-	var bytes := PackedByteArray()
-	var rate := 12000
-	var length := 1900
-	var low := key in ["strike", "roar", "quake"]
-	bytes.resize(length * 2)
-	for index: int in range(length):
-		var progress := float(index) / length
-		var frequency := 110.0 + 70.0 * progress if low else 340.0 + 160.0 * progress
-		var wave := sin(TAU * frequency * index / rate) * pow(1.0 - progress, 2.0)
-		bytes.encode_s16(index * 2, roundi(wave * 4300))
-	var stream := AudioStreamWAV.new()
-	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = rate
-	stream.data = bytes
-	var sound := AudioStreamPlayer.new()
-	add_child(sound)
-	sound.stream = stream
-	sound.volume_db = -17.0
-	sound.finished.connect(sound.queue_free)
-	sound.play()
+	combat_sounds.play_effect("hit" if key in ["strike", "roar", "quake"] else "magic")
 
 
-func _send_command(command: Dictionary) -> bool:
-	if online_match:
-		return get_node("/root/LanSession").issue(command)
-	return simulation.apply_command(active_player, command)
+func _hunter_blind() -> bool:
+	return active_player == 2 and not simulation.hunt_started()
 
 
-func _send_hunter_command(command: Dictionary) -> bool:
-	return _send_command(command) if active_player == 2 else false
-
-
-func _network_closed(message: String) -> void:
-	$HUD/Status.text = message
-	online_match = false
-	get_tree().change_scene_to_file.call_deferred("res://view/menu.tscn")
-
-
-func _network_rejected() -> void:
-	$HUD/Status.text = "Приказ отклонён"
+func _refresh_combat_sounds() -> void:
+	if _hunter_blind() or simulation.tick == last_combat_audio_tick:
+		return
+	var hunter: StaticBody3D = bodies.get(2)
+	if hunter == null or not hunter.visible:
+		return
+	if simulation.hunter_last_damage_gold_tick == simulation.tick or not simulation.hunter_hit.is_empty():
+		combat_sounds.play_effect("hit")
+		last_combat_audio_tick = simulation.tick
+	elif not simulation.firing_towers.is_empty():
+		combat_sounds.play_effect("tower")
+		last_combat_audio_tick = simulation.tick
 
 
 func _update_selection_layout(troll_view: bool) -> void:
@@ -1281,3 +1296,32 @@ func _refresh_income_popups(alpha: float) -> void:
 		if not active.has(id):
 			income_popups[id].queue_free()
 			income_popups.erase(id)
+
+
+func _send_command(command: Dictionary) -> bool:
+	var accepted: bool
+	if online_match:
+		accepted = get_node("/root/LanSession").issue(command)
+	else:
+		accepted = simulation.apply_command(active_player, command)
+	if accepted:
+		match command.get("type"):
+			"toggle_gate":
+				ui_sounds.play_effect("gate")
+			"move_to", "attack", "gather_wood", "repair", "visit_shop", "build_structure", "place_wall", "build_camp", "build_gate", "build_tower":
+				ui_sounds.play_effect("command")
+	return accepted
+
+
+func _send_hunter_command(command: Dictionary) -> bool:
+	return _send_command(command) if active_player == 2 else false
+
+
+func _network_closed(message: String) -> void:
+	$HUD/Status.text = message
+	online_match = false
+	get_tree().change_scene_to_file.call_deferred("res://view/menu.tscn")
+
+
+func _network_rejected() -> void:
+	$HUD/Status.text = "Приказ отклонён"
