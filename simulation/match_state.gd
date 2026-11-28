@@ -41,6 +41,7 @@ var hunter_last_exhausted_bounty_tick: int = -1
 var _bots: Dictionary = {}
 var firing_towers: Array[Vector2i] = []
 var gold_income_events: Array[Dictionary] = []
+var _building_income_remainders: Dictionary = {}
 var terrain: Terrain
 var construction: Dictionary = {}
 var wood: Dictionary = {}
@@ -352,6 +353,7 @@ func _remove_building(anchor: Vector2i) -> void:
 		for x: int in range(width):
 			_occupied.erase(anchor + Vector2i(x, z))
 	upgrades.erase(anchor)
+	_building_income_remainders.erase(anchor)
 	buildings.erase(anchor)
 
 
@@ -747,9 +749,9 @@ func income_pop_ticks() -> int:
 
 
 func _collect_building_income(anchor: Vector2i, building: Dictionary, owner: int, resource: String) -> void:
-	var accrued := float(building.get("income_remainder", 0.0)) + building_income(building) / ticks_per_second
+	var accrued := float(_building_income_remainders.get(anchor, 0.0)) + building_income(building) / ticks_per_second
 	var whole := floori(accrued + 0.000001)
-	building["income_remainder"] = maxf(0.0, accrued - whole)
+	_building_income_remainders[anchor] = maxf(0.0, accrued - whole)
 	if whole <= 0:
 		return
 	match resource:

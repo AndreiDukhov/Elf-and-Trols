@@ -35,6 +35,7 @@ const RtsCamera = preload("res://view/rts_camera.gd")
 var terrain_view: TerrainView
 var construction_markers: Dictionary = {}
 var remembered_bodies: Dictionary = {}
+var income_popups: Dictionary = {}
 var tree_mesh := BoxMesh.new()
 
 var shop_mesh := BoxMesh.new()
@@ -84,8 +85,8 @@ func _ready() -> void:
 	hunter_hud.configure(simulation, $HUD/Selection/Row/Details/StatIcons)
 	hunter_hud.cast_requested.connect(_begin_ability)
 	hunter_hud.action_requested.connect(_elf_panel_action)
-	upgrade_button = hunter_hud.actions["upgrade"]
-	gate_button = hunter_hud.actions["gate"]
+	upgrade_button = hunter_hud.building_actions["upgrade"]
+	gate_button = hunter_hud.building_actions["gate"]
 	$HUD/Selection/Row/Details/Health/Heart.show_mark("stat:health")
 	trade.sender = _send_hunter_command
 	if online_match:
@@ -273,12 +274,7 @@ func _pick(screen: Vector2) -> void:
 		selected_player = int(body.get_meta("player_id"))
 	else:
 		selected_building = body
-		var cell: Vector2i = body.get_meta("anchor")
-		var building := simulation.building_at(cell)
-		if building.get("owner") == active_player and building.get("kind") in ["research", "elf_shop"]:
-			tactics.close_panel()
-			_open_tactics(building["kind"])
-		elif tactics.mode in ["research", "elf_shop"]:
+		if tactics.mode in ["research", "elf_shop", "build"]:
 			tactics.close_panel()
 
 
@@ -389,6 +385,7 @@ func _refresh_view(alpha: float) -> void:
 				if phase >= 0.0:
 					SceneDetails.animate_swing(rig, simulation.hunter_swing_target - unit.position, phase, simulation.hunter_swing_impact_phase())
 	_refresh_visibility()
+	_refresh_income_popups(alpha)
 	_refresh_attacks()
 	_refresh_game_status()
 	_refresh_ability_effects()
@@ -413,7 +410,10 @@ func _refresh_view(alpha: float) -> void:
 	var troll_view := active_player == 2
 	var play_trade := troll_view and simulation.winner.is_empty() and active.health > 0.0
 	trade.refresh(play_trade)
-	hunter_hud.refresh(active_player, selected_player, simulation.winner.is_empty() and active.health > 0.0)
+	var building: Dictionary = {}
+	if selected_building != null:
+		building = simulation.building_at(selected_building.get_meta("anchor"))
+	hunter_hud.refresh(active_player, selected_player, simulation.winner.is_empty() and active.health > 0.0, building)
 	_update_selection_layout(troll_view)
 	if not simulation.winner.is_empty() and not $HUD/Result.visible:
 		_cancel_build()
@@ -724,6 +724,7 @@ func _cell_center(cell: Vector2i, width: int) -> Vector3:
 
 func _refresh_upgrade_button() -> void:
 	upgrade_button.disabled = true
+	upgrade_button.text = "Улучшить [4]"
 	upgrade_button.tooltip_text = "Улучшить [4]\nВыбери своё сооружение."
 	if selected_building == null or active_player == 2:
 		return
@@ -743,10 +744,19 @@ func _refresh_upgrade_button() -> void:
 	if building["kind"] == "camp":
 		effects.append("открывает следующий технологический уровень")
 	if simulation.upgrades.has(anchor):
-		upgrade_button.tooltip_text = "Улучшить [4]\nВ здании уже идёт работа."
+		var seconds := float(simulation.upgrades[anchor]["remaining"]) / simulation.ticks_per_second
+		upgrade_button.text = "В работе · %.1f с" % seconds
+		upgrade_button.tooltip_text = "Дождись окончания текущей работы."
 		return
 	if cost < 0:
-		upgrade_button.tooltip_text = "Улучшить [4]\nТребуется более высокий уровень ратуши или достигнут предел."
+		if level >= int(definition.get("max_level", 6)):
+			upgrade_button.text = "Максимальный уровень"
+		elif building["kind"] == "wall":
+			var next_tier := ceili(float(level + 1) / 2.0)
+			upgrade_button.text = "Нужна ратуша ур. %d" % next_tier
+		else:
+			upgrade_button.visible = false
+		upgrade_button.tooltip_text = upgrade_button.text
 		return
 	var duration := float(simulation.upgrade_duration()) / simulation.ticks_per_second
 	var parameters := ", ".join(effects)
@@ -755,7 +765,10 @@ func _refresh_upgrade_button() -> void:
 	]
 	if not parameters.is_empty():
 		upgrade_button.tooltip_text += "\n" + parameters
+	upgrade_button.text = "Улучшить [4] · %d з." % cost
 	upgrade_button.disabled = simulation.gold[active_player] < cost
+	if upgrade_button.disabled:
+		upgrade_button.tooltip_text += "\nНе хватает %d золота." % (cost - int(simulation.gold[active_player]))
 
 
 func _upgrade_selected() -> void:
@@ -944,6 +957,7 @@ func _refresh_gate_button() -> void:
 		building = simulation.building_at(selected_building.get_meta("anchor"))
 	var available: bool = building.get("kind") == "gate" and building.get("owner") == active_player
 	gate_button.disabled = not available
+	gate_button.text = ("Опустить ворота [8]" if building["open"] else "Поднять ворота [8]") if available else "Ворота [8]"
 	gate_button.tooltip_text = ("Опустить ворота [8]" if building["open"] else "Поднять ворота [8]") if available else "Ворота [8]\nВыбери свои ворота."
 
 
@@ -1221,7 +1235,51 @@ func _elf_panel_action(key: String) -> void:
 			_upgrade_selected()
 		"gate":
 			_toggle_selected_gate()
+		"repair_selected":
+			if selected_building != null:
+				var cell: Vector2i = selected_building.get_meta("anchor")
+				_cast_tactic({"type": "repair", "cell": cell})
+		"research_menu", "shop_menu":
+			_open_tactics("research" if key == "research_menu" else "elf_shop")
+		"return":
+			tactics.close_panel()
+			selected_building = null
+			selected_player = active_player
 		"remove":
 			_begin_build("remove_wall")
 		_:
 			_begin_order(key)
+
+
+func _refresh_income_popups(alpha: float) -> void:
+	var active: Dictionary = {}
+	var duration := float(simulation.income_pop_ticks())
+	for award: Dictionary in simulation.gold_income_events:
+		var cell: Vector2i = award["cell"]
+		var body: StaticBody3D = building_bodies.get(cell)
+		if body == null or not body.visible:
+			continue
+		var earned_tick := int(award["tick"])
+		var age := clampf((simulation.tick - earned_tick + alpha) / duration, 0.0, 1.0)
+		var id := Vector3i(cell.x, cell.y, earned_tick)
+		active[id] = true
+		var label: Label3D = income_popups.get(id)
+		if label == null:
+			label = Label3D.new()
+			label.text = "+%d" % int(award["amount"])
+			label.font_size = 36
+			label.pixel_size = 0.009
+			label.outline_size = 10
+			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			add_child(label)
+			income_popups[id] = label
+		var mesh := _building_mesh(simulation.building_at(cell)["kind"])
+		var drift := float(posmod(earned_tick, 5) - 2) * 0.055
+		label.position = body.position + Vector3(drift, mesh.size.y + 0.32 + age * 0.85, 0.0)
+		var fade := 1.0 - smoothstep(0.2, 1.0, age)
+		label.modulate = Color(1.0, 0.88, 0.45, fade)
+		label.outline_modulate = Color(0.19, 0.14, 0.07, fade)
+	for id: Vector3i in income_popups.keys():
+		if not active.has(id):
+			income_popups[id].queue_free()
+			income_popups.erase(id)
