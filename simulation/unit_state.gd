@@ -4,7 +4,6 @@ var definition: Dictionary
 var size: int
 var speed: float
 var health: float
-var damage_gold_left: float = 0.0
 var anchor: Vector2i
 var position: Vector2
 var previous_position: Vector2

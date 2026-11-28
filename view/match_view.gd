@@ -399,10 +399,8 @@ func _refresh_view(alpha: float) -> void:
 		]
 	else:
 		var last := simulation.hunter_last_damage_gold_tick
-		if last >= 0 and last >= simulation.hunter_last_exhausted_bounty_tick and simulation.tick - last <= simulation.ticks_per_second * 1.4:
+		if last >= 0 and simulation.tick - last <= simulation.ticks_per_second * 1.4:
 			$HUD/Active.text += "  ·  +%d за урон" % simulation.hunter_last_damage_gold
-		elif simulation.hunter_last_exhausted_bounty_tick > last and simulation.tick - simulation.hunter_last_exhausted_bounty_tick <= simulation.ticks_per_second * 1.4:
-			$HUD/Active.text += "  ·  Лимит награды исчерпан"
 		if simulation.hunter_at_outpost():
 			$HUD/Active.text += "  ·  Лечение"
 	var elapsed := floori(float(simulation.tick) / simulation.ticks_per_second)

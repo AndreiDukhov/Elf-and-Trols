@@ -37,7 +37,6 @@ var winner: String = ""
 var _damage_gold: float = 0.0
 var hunter_last_damage_gold: int = 0
 var hunter_last_damage_gold_tick: int = -1
-var hunter_last_exhausted_bounty_tick: int = -1
 var _bots: Dictionary = {}
 var firing_towers: Array[Vector2i] = []
 var gold_income_events: Array[Dictionary] = []
@@ -110,7 +109,6 @@ func _add_unit(player_id: int, kind: String, spawn: Vector2i) -> void:
 	unit.size = int(definition["size"])
 	unit.speed = float(definition["speed"])
 	unit.health = float(definition["health"])
-	unit.damage_gold_left = unit.health if player_id != 2 else 0.0
 	unit.anchor = spawn
 	unit.position = unit.center(unit.anchor)
 	unit.previous_position = unit.position
@@ -338,7 +336,7 @@ func building_anchor(cell: Vector2i) -> Vector2i:
 func _add_building(anchor: Vector2i, kind: String, owner: int) -> void:
 	var definition: Dictionary = content["buildings"][kind]
 	var width := int(definition["size"])
-	buildings[anchor] = {"kind": kind, "owner": owner, "level": 1, "health": float(definition.get("health", 0)), "bounty_left": float(definition.get("health", 0))}
+	buildings[anchor] = {"kind": kind, "owner": owner, "level": 1, "health": float(definition.get("health", 0)), "xp_damage_left": float(definition.get("health", 0))}
 	if kind == "tree":
 		buildings[anchor]["wood"] = int(definition["wood"])
 	for z: int in range(int(definition.get("depth", width))):
@@ -671,7 +669,7 @@ func _step_development() -> void:
 			building["level"] += 1
 			var bonus := float(definition.get("upgrade_health", 0.0))
 			building["health"] += bonus
-			building["bounty_left"] += bonus
+			building["xp_damage_left"] += bonus
 		upgrades.erase(cell)
 
 
@@ -1045,13 +1043,10 @@ func _resolve_hunter_hit() -> void:
 		hunter_hit.clear()
 
 
-func _reward_damage_gold(dealt: float, eligible: float) -> void:
+func _reward_damage_gold(dealt: float) -> void:
 	if dealt <= 0.0:
 		return
-	if eligible <= 0.0:
-		hunter_last_exhausted_bounty_tick = tick
-		return
-	_damage_gold += eligible * float(content["hunter_damage_gold_multiplier"])
+	_damage_gold += dealt * float(content["hunter_damage_gold_multiplier"])
 	var earned := floori(_damage_gold + 0.000001)
 	if earned <= 0:
 		return
@@ -1067,9 +1062,7 @@ func _hit_elf(player_id: int, damage: float) -> void:
 		return
 	var dealt := minf(target.health, damage * (1.0 - target.effect("shield", tick)))
 	target.health -= dealt
-	var eligible := minf(dealt, target.damage_gold_left)
-	target.damage_gold_left -= eligible
-	_reward_damage_gold(dealt, eligible)
+	_reward_damage_gold(dealt)
 	var hunter: Unit = units[2]
 	hunter.health = minf(hunter_max_health(), hunter.health + dealt * (hero.passive("lifesteal") + _inventory_bonus("lifesteal")))
 	if target.health <= 0.0:
@@ -1086,10 +1079,10 @@ func _hit_structure(anchor: Vector2i, damage: float, magical: bool = false) -> v
 		mitigation = 1.0 - (1.0 - mitigation) * (1.0 - float(building["shield_power"]))
 	var dealt := minf(float(building["health"]), damage * (1.0 - mitigation))
 	building["health"] -= dealt
-	var eligible := minf(dealt, float(building["bounty_left"]))
-	building["bounty_left"] -= eligible
-	hero.earn(eligible * float(content["hero"]["structure_xp_per_health"]))
-	_reward_damage_gold(dealt, eligible)
+	var xp_damage := minf(dealt, float(building["xp_damage_left"]))
+	building["xp_damage_left"] -= xp_damage
+	hero.earn(xp_damage * float(content["hero"]["structure_xp_per_health"]))
+	_reward_damage_gold(dealt)
 	alerts[anchor] = {"point": hunter_building_point(anchor, building["kind"]), "until": tick + _ticks(3.5), "kind": "attack"}
 	if float(building["health"]) > 0.00001:
 		return
