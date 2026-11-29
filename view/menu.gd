@@ -1,6 +1,8 @@
 extends Control
 
 const MATCH_SCENE := preload("res://view/match.tscn")
+const SettingsPanel := preload("res://view/settings_panel.gd")
+const StoneSkin := preload("res://view/stone_skin.gd")
 
 var game_version := str(ProjectSettings.get_setting("application/config/version", ""))
 @onready var server_browser: CenterContainer = $ServerBrowser
@@ -16,6 +18,15 @@ var game_version := str(ProjectSettings.get_setting("application/config/version"
 
 
 func _ready() -> void:
+	theme = StoneSkin.theme()
+	StoneSkin.title(menu_content.get_node("Title"))
+	StoneSkin.title(browser_content.get_node("Title"))
+	var wall := ShaderMaterial.new()
+	wall.shader = preload("res://view/masonry.gdshader")
+	$Background.material = wall
+	var settings := SettingsPanel.new()
+	add_child(settings)
+	$Settings.pressed.connect(settings.open_panel)
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/prototype.json"))
 	var maps: Dictionary = data["map"]["presets"]
 	for key: String in maps:

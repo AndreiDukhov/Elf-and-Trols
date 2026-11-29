@@ -95,12 +95,22 @@ theme_override_constants/shadow_offset_y = 2
 [node name="EdgeScroll" type="CheckButton" parent="HUD"]
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -306.0
+offset_left = -350.0
 offset_top = 10.0
-offset_right = -18.0
+offset_right = -135.0
 focus_mode = 0
 button_pressed = true
-text = "Прокрутка у края окна"
+text = "Прокрутка у края"
+
+[node name="Settings" type="Button" parent="HUD"]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -124.0
+offset_top = 10.0
+offset_right = -14.0
+offset_bottom = 40.0
+focus_mode = 0
+text = "Настройки"
 
 [node name="Dock" type="Panel" parent="HUD"]
 anchor_top = 1.0

@@ -2,19 +2,22 @@ extends PanelContainer
 
 const MatchState := preload("res://simulation/match_state.gd")
 const Icon := preload("res://view/rts_icon.gd")
+const StoneSkin := preload("res://view/stone_skin.gd")
 
 signal action(command: String, option: String)
 
 var state: MatchState
 var player: int = 1
 var mode: String = ""
+var anchor := Vector2i(-1, -1)
 var title: Label
 var grid: GridContainer
 var choices: Dictionary = {}
 
 const TITLES := {
 	"build": "Строительство", "skills": "Способности", "stats": "Характеристики",
-	"research": "Исследовательский центр", "elf_shop": "Лавка эльфов"
+	"research": "Исследовательский центр", "elf_shop": "Лавка эльфов",
+	"specialize": "Специализация башни", "engineers": "Казарма инженеров"
 }
 const STAT_LABELS := {
 	"power": "Сила атаки", "health": "Максимум ХП", "armor": "Броня", "mana": "Максимум маны",
@@ -33,6 +36,7 @@ func configure(simulation: MatchState) -> void:
 	title = Label.new()
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_font_size_override("font_size", 19)
+	StoneSkin.title(title)
 	header.add_child(title)
 	var close := Button.new()
 	close.text = "×"
@@ -57,12 +61,13 @@ func close_panel() -> void:
 	hide()
 
 
-func open_panel(next_mode: String, player_id: int) -> void:
-	if next_mode == mode and player_id == player:
+func open_panel(next_mode: String, player_id: int, building_anchor: Vector2i = Vector2i(-1, -1)) -> void:
+	if next_mode == mode and player_id == player and anchor == building_anchor:
 		close_panel()
 		return
 	mode = next_mode
 	player = player_id
+	anchor = building_anchor
 	for child: Node in grid.get_children():
 		grid.remove_child(child)
 		child.queue_free()
@@ -79,13 +84,19 @@ func open_panel(next_mode: String, player_id: int) -> void:
 			data = state.content["research"]
 		"elf_shop":
 			data = state.content["elf_supplies"]
+		"engineers":
+			data = state.content["engineers"]["tiers"]
+		"specialize":
+			data = state.content["buildings"]
 	var ordered := data.keys()
 	if mode == "build":
-		for key: String in ["plug", "tower", "gate", "wall", "camp"]:
+		for key: String in ["tower", "gate", "wall", "camp"]:
 			ordered.erase(key)
 			ordered.push_front(key)
 	for key: String in ordered:
-		if mode == "build" and not data[key].has("cost"):
+		if mode == "build" and state.build_kind("build:" + key).is_empty():
+			continue
+		if mode == "specialize" and not data[key].get("specialization", false):
 			continue
 		_add_choice(key, false)
 		if mode == "skills" and player == 2:
@@ -115,7 +126,7 @@ func _add_choice(key: String, learn: bool) -> void:
 		mark.size = Vector2(25, 29)
 		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.add_child(mark)
-		mark.show_mark("tower" if definition.has("damage") or key == "watch" else (key if key in ["wall", "gate", "plug"] else "camp"))
+		mark.show_mark("tower" if definition.has("damage") or key == "watch" else (key if key in ["wall", "gate"] else "camp"))
 		button.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	if mode == "skills" and not learn:
 		var mark := Icon.new()
@@ -135,6 +146,10 @@ func _add_choice(key: String, learn: bool) -> void:
 
 
 func refresh() -> void:
+	if mode in ["research", "engineers", "specialize", "elf_shop"] and anchor.x >= 0 and not state.buildings.has(anchor):
+		close_panel()
+	if mode == "specialize" and anchor.x >= 0 and state.building_at(anchor).get("kind") != "tower":
+		close_panel()
 	if mode.is_empty():
 		return
 	var heading: String = TITLES[mode]
@@ -172,11 +187,41 @@ func refresh() -> void:
 				button.disabled = state.hero.stat_points <= 0
 			"research":
 				var definition: Dictionary = state.content["research"][key]
-				button.text = "%s\n%d з.  ·  %d др." % [definition["name"], int(definition["cost"]), int(definition["wood"])]
-				button.disabled = state.research[player].has(key)
+				var rank := state.projected_research_rank(player, key)
+				var name: String = definition["name"]
+				if not definition.get("once", false):
+					name += " %d" % (rank + 1)
+				_job_button(button, name, definition["description"], "research", key)
 			"elf_shop":
 				var item: Dictionary = state.content["elf_supplies"][key]
-				button.text = "%s\n%d золота" % [item["name"], int(item["cost"])]
+				_job_button(button, item["name"], str(item.get("description", "")), "elf_purchase", key)
+			"specialize":
+				var variant: Dictionary = state.content["buildings"][key]
+				var description := "%s\nБазовые параметры · %.1f урона, %.1f кл., %.2f с между выстрелами." % [
+					variant["description"], variant["damage"], variant["range"], variant["shot_interval"]]
+				_job_button(button, variant["name"], description, "specialize", key)
+			"engineers":
+				var tier: Dictionary = state.content["engineers"]["tiers"][key]
+				var description := "%d ХП · Ремонт +%d ХП за такт.\nПКМ по повреждённому зданию — чинить. Delete — распустить выбранного." % [tier["health"], tier["repair"]]
+				_job_button(button, tier["name"], description, "hire_engineer", key)
+
+
+func _job_button(button: Button, name: String, description: String, action: String, key: String) -> void:
+	var job := state.building_order_info(player, anchor, action, key)
+	var reason: String = job["error"]
+	var details := reason
+	if reason.is_empty():
+		var price: Dictionary = job["price"]
+		details = "%d з." % price["gold"]
+		if int(price["wood"]) > 0:
+			details += " · %d др." % price["wood"]
+		if int(price["crystals"]) > 0:
+			details += " · %d кр." % price["crystals"]
+		if not state._can_pay(player, price):
+			details += " · ожидание ресурсов"
+	button.text = "%s\n%s" % [name, details]
+	button.tooltip_text = "%s\n%s\n%s" % [name, description, details]
+	button.disabled = not reason.is_empty()
 
 
 func _update_ability_button(button: Button, key: String, learn: bool) -> void:

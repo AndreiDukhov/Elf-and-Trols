@@ -5,7 +5,7 @@ const RtsCamera = preload("res://view/rts_camera.gd")
 
 signal ping(point: Vector2)
 
-const FRAME := Color("#718581")
+const FRAME := Color("#c6a77a")
 const LAND := Color("#52665a")
 const HILL := Color("#899663")
 const RAMP := Color("#aa946d")
@@ -32,8 +32,14 @@ func _draw() -> void:
 	if simulation == null:
 		return
 	var area := _area()
-	draw_rect(Rect2(Vector2.ZERO, size), Color("#162327"))
-	draw_rect(area, LAND)
+	draw_rect(Rect2(Vector2.ZERO, size), Color("#29242a"))
+	draw_rect(area.grow(3), Color("#655044"))
+	var land := LAND
+	if simulation.biome == "moor":
+		land = Color("#78684b")
+	elif simulation.biome == "alpine":
+		land = Color("#77858b")
+	draw_rect(area, land)
 	var hunter: RefCounted = simulation.units[2]
 	var visible := simulation.terrain.visible_regions(hunter.position)
 	for index: int in range(simulation.terrain.sites.size()):
@@ -49,7 +55,8 @@ func _draw() -> void:
 			_pixel(far - Vector2(b, 0)), _pixel(Vector2(corner.x + b, far.y)),
 			_pixel(Vector2(corner.x, far.y - b)), _pixel(corner + Vector2(0, b))
 		])
-		draw_colored_polygon(outline, _lit(HILL, index * 2 + 1, visible))
+		var plateau := Color("#b4bec0") if simulation.biome == "alpine" else HILL
+		draw_colored_polygon(outline, _lit(plateau, index * 2 + 1, visible))
 		outline.append(outline[0])
 		draw_polyline(outline, Color("#283831"), 1.0, true)
 		draw_rect(_map_rect(ramp), _lit(RAMP, index * 2, visible))
@@ -74,6 +81,14 @@ func _draw() -> void:
 			if not simulation.hunter_can_see(point):
 				_mark_building(point, snapshot, true)
 
+	for worker: Dictionary in simulation.forestry.workers.values():
+		var lumberjack: RefCounted = worker["unit"]
+		if (player == 2 and simulation.hunter_can_see(lumberjack.position)) or worker["owner"] == player:
+			draw_circle(_pixel(lumberjack.position), 1.5, Color("#d4aa71"))
+	for member: Dictionary in simulation.engineers.crew.values():
+		var engineer: RefCounted = member["unit"]
+		if (player == 2 and simulation.hunter_can_see(engineer.position)) or member["owner"] == player:
+			draw_circle(_pixel(engineer.position), 1.7, Color("#d4d4bc"))
 	for id: int in simulation.units:
 		var unit: RefCounted = simulation.units[id]
 		if unit.health <= 0.0:

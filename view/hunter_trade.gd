@@ -2,13 +2,13 @@ extends PanelContainer
 
 const MatchState = preload("res://simulation/match_state.gd")
 const ArtifactSlot = preload("res://view/artifact_slot.gd")
+const StoneSkin := preload("res://view/stone_skin.gd")
 
 signal notice(text: String)
 
 var simulation: MatchState
 var sender: Callable
 var selected_shop: String = ""
-var pending_shop: String = ""
 @onready var shop_panel: PanelContainer = $"../ShopStock"
 var stock_section: VBoxContainer
 var shop_title: Label
@@ -31,6 +31,7 @@ func configure(state: MatchState) -> void:
 	stock_section.add_theme_constant_override("separation", 6)
 	shop_panel.add_child(stock_section)
 	shop_title = _label("", 20, Color.WHITE)
+	StoneSkin.title(shop_title)
 	stock_section.add_child(shop_title)
 	shop_hint = _label("", 13, Color("#b3c0c5"))
 	stock_section.add_child(shop_hint)
@@ -87,17 +88,7 @@ func open_shop(shop: String) -> void:
 	refresh(true)
 
 
-func approach_shop(shop: String) -> void:
-	close_shop()
-	pending_shop = shop
-
-
-func cancel_approach() -> void:
-	pending_shop = ""
-
-
 func close_shop() -> void:
-	pending_shop = ""
 	selected_shop = ""
 	stock_section.hide()
 	shop_panel.hide()
@@ -111,10 +102,6 @@ func refresh(enabled: bool) -> void:
 		return
 	if not selected_shop.is_empty() and not simulation.shop_in_range(selected_shop):
 		close_shop()
-	if not pending_shop.is_empty() and simulation.shop_in_range(pending_shop):
-		var shop := pending_shop
-		pending_shop = ""
-		open_shop(shop)
 	var occupied := 0
 	for index: int in range(bag_slots.size()):
 		var item := simulation.hunter_inventory[index]
@@ -123,7 +110,7 @@ func refresh(enabled: bool) -> void:
 		if not item.is_empty():
 			occupied += 1
 			hint = _description(definition) + "
-ПКМ — продать у своей лавки"
+ПКМ — продать у любой лавки тролля"
 		bag_slots[index].render(item, _tint(definition), "", hint, false)
 	var title := "Артефакты   %d / %d" % [occupied, bag_slots.size()]
 	if bag_title.text != title:
@@ -185,7 +172,7 @@ func _consume(slot: int) -> void:
 
 func _sell(slot: int) -> void:
 	var accepted: bool = sender.call({"type": "sell_item", "slot": slot})
-	notice.emit("Артефакт продан" if accepted else "Для продажи подойди к лавке этого артефакта")
+	notice.emit("Артефакт продан" if accepted else "Для продажи подойди к любой лавке тролля")
 	refresh(true)
 
 
@@ -246,11 +233,4 @@ func _label(text: String, font_size: int, color: Color) -> Label:
 
 
 func _style_panel(panel: PanelContainer, margin: float) -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#142027f5")
-	style.border_color = Color("#485b63")
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(7)
-	for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
-		style.set_content_margin(side, margin)
-	panel.add_theme_stylebox_override("panel", style)
+	panel.add_theme_stylebox_override("panel", StoneSkin.panel(margin))

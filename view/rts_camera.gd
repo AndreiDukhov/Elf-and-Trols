@@ -9,6 +9,10 @@ var focus := Vector2.ZERO
 var height: float = 17.0
 var maximum_height: float = 30.0
 var edge_scroll: bool = true
+var arrow_keys: bool = true
+var invert_zoom: bool = false
+var controls_locked: bool = false
+var pan_speed: float = 1.0
 var dragging: bool = false
 
 
@@ -25,11 +29,10 @@ func configure(bounds: float, initial_focus: Vector2) -> void:
 
 func _process(delta: float) -> void:
 	var direction := Vector2.ZERO
-	if get_window().has_focus():
-		direction.x = float(Input.is_physical_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))
-		direction.x -= float(Input.is_physical_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
-		direction.y = float(Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))
-		direction.y -= float((Input.is_physical_key_pressed(KEY_W) and Input.is_key_pressed(KEY_SHIFT)) or Input.is_key_pressed(KEY_UP))
+	if get_window().has_focus() and not controls_locked:
+		if arrow_keys:
+			direction.x = float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT))
+			direction.y = float(Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_UP))
 		var bounds := get_viewport().get_visible_rect()
 		var cursor := get_viewport().get_mouse_position()
 		if edge_scroll and not dragging and bounds.has_point(cursor) and get_viewport().gui_get_hovered_control() == null:
@@ -37,7 +40,7 @@ func _process(delta: float) -> void:
 			direction.y += float(cursor.y > bounds.end.y - EDGE) - float(cursor.y < bounds.position.y + EDGE)
 	else:
 		dragging = false
-	focus += direction.limit_length() * height * delta
+	focus += direction.limit_length() * height * pan_speed * delta
 	_update_transform()
 
 
@@ -57,14 +60,17 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if controls_locked:
+		return
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_MIDDLE and event.pressed:
 			dragging = true
-		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			height = maxf(MIN_HEIGHT, height - maxf(2.0, height * 0.115))
-			_update_transform()
-		elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			height = minf(maximum_height, height + maxf(2.0, height * 0.13))
+		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			var zoom_in: bool = (event.button_index == MOUSE_BUTTON_WHEEL_UP) != invert_zoom
+			if zoom_in:
+				height = maxf(MIN_HEIGHT, height - maxf(2.0, height * 0.115))
+			else:
+				height = minf(maximum_height, height + maxf(2.0, height * 0.13))
 			_update_transform()
 	elif event is InputEventMouseMotion and dragging:
 		var previous: Variant = ground_at(event.position - event.relative)
@@ -77,6 +83,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _update_transform() -> void:
 	var offset := height / tan(TILT)
-	focus.x = clampf(focus.x, 0.0, map_size)
-	focus.y = clampf(focus.y, 0.0, map_size - offset)
+	# The camera looks above the bottom HUD, so allow extra room on the south side.
+	var margin := clampf(height * 0.20, 3.0, 5.0)
+	focus.x = clampf(focus.x, -margin, map_size + margin)
+	focus.y = clampf(focus.y, -margin, map_size + margin)
 	position = Vector3(focus.x, height, focus.y + offset)

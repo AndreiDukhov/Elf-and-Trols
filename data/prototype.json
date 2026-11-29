@@ -6,43 +6,95 @@
     "jitter": 2,
     "presets": {
       "small": {
-        "name": "Малая",
-        "size": 64,
-        "hills": [[4, 6, 13, 17, 0, 2], [23, 8, 18, 11, 3, 3], [45, 5, 13, 19, 1, 1], [5, 39, 16, 15, 2, 3], [26, 41, 12, 17, 0, 2], [46, 38, 12, 18, 3, 1]]
+        "name": "Дубовый край",
+        "size": 112,
+        "biome": "woodland",
+        "preparation_seconds": 45,
+        "hills": [
+          [5, 5, 12, 13, 0, 1], [26, 6, 13, 13, 3, 3], [47, 5, 14, 13, 1, 2], [68, 5, 12, 13, 2, 1],
+          [89, 6, 13, 13, 0, 3], [6, 26, 12, 14, 3, 3], [27, 27, 13, 14, 1, 2], [48, 26, 14, 14, 2, 1],
+          [69, 26, 12, 14, 0, 3], [90, 27, 13, 14, 3, 2], [5, 47, 12, 12, 1, 2], [89, 48, 13, 12, 1, 1],
+          [5, 68, 12, 13, 2, 1], [26, 69, 13, 13, 0, 3], [47, 68, 14, 13, 3, 2], [68, 68, 12, 13, 1, 1],
+          [89, 69, 13, 13, 2, 3], [6, 89, 12, 14, 0, 3], [27, 90, 13, 14, 3, 2], [48, 89, 14, 14, 1, 1],
+          [69, 89, 12, 14, 2, 3], [90, 90, 13, 14, 0, 2]
+        ]
       },
       "large": {
-        "name": "Большая",
-        "size": 96,
-        "hills": [[4, 5, 14, 16, 2, 2], [24, 7, 18, 11, 3, 3], [47, 4, 16, 19, 1, 1], [73, 7, 16, 17, 3, 2], [6, 35, 16, 20, 0, 3], [29, 31, 12, 14, 2, 2], [75, 36, 16, 21, 1, 2], [49, 56, 15, 14, 0, 3], [4, 72, 14, 17, 3, 2], [26, 75, 16, 13, 1, 3], [51, 77, 15, 15, 2, 1], [74, 70, 14, 18, 3, 2]]
+        "name": "Вересковая долина",
+        "size": 168,
+        "biome": "moor",
+        "preparation_seconds": 55,
+        "hills": [
+          [5, 5, 13, 13, 0, 1], [28, 6, 15, 16, 3, 3], [51, 5, 17, 14, 1, 2], [74, 5, 14, 12, 2, 1],
+          [97, 6, 16, 15, 0, 3], [120, 5, 13, 13, 3, 2], [143, 5, 15, 16, 1, 1], [6, 28, 16, 15, 3, 2],
+          [29, 29, 13, 13, 1, 1], [52, 28, 15, 16, 2, 3], [75, 28, 17, 14, 0, 2], [98, 29, 14, 12, 3, 1],
+          [121, 28, 16, 15, 1, 3], [144, 28, 13, 13, 2, 2], [5, 51, 14, 12, 1, 3], [28, 52, 16, 15, 2, 2],
+          [51, 51, 13, 13, 0, 1], [74, 51, 15, 16, 3, 3], [97, 52, 17, 14, 1, 2], [120, 51, 14, 12, 2, 1],
+          [143, 51, 16, 15, 0, 3], [5, 74, 17, 14, 2, 1], [28, 75, 14, 12, 0, 3], [120, 74, 17, 14, 0, 2],
+          [143, 74, 14, 12, 3, 1], [6, 97, 15, 16, 0, 2], [29, 98, 17, 14, 3, 1], [52, 97, 14, 12, 1, 3],
+          [75, 97, 16, 15, 2, 2], [98, 98, 13, 13, 0, 1], [121, 97, 15, 16, 3, 3], [144, 97, 17, 14, 1, 2],
+          [5, 120, 13, 13, 3, 3], [28, 121, 15, 16, 1, 2], [51, 120, 17, 14, 2, 1], [74, 120, 14, 12, 0, 3],
+          [97, 121, 16, 15, 3, 2], [120, 120, 13, 13, 1, 1], [143, 120, 15, 16, 2, 3], [5, 143, 16, 15, 1, 1],
+          [28, 144, 13, 13, 2, 3], [51, 143, 15, 16, 0, 2], [74, 143, 17, 14, 3, 1], [97, 144, 14, 12, 1, 3],
+          [120, 143, 16, 15, 2, 2], [143, 143, 13, 13, 0, 1]
+        ]
+      },
+      "highlands": {
+        "name": "Северные перевалы",
+        "size": 208,
+        "biome": "alpine",
+        "preparation_seconds": 65,
+        "hills": [
+          [5, 5, 14, 14, 0, 1], [30, 6, 15, 17, 3, 3], [55, 5, 16, 14, 1, 2], [80, 5, 17, 17, 2, 1],
+          [105, 6, 18, 14, 0, 3], [130, 5, 19, 17, 3, 2], [155, 5, 14, 14, 1, 1], [180, 6, 15, 17, 2, 3],
+          [6, 30, 17, 15, 3, 3], [31, 31, 18, 18, 1, 2], [56, 30, 19, 15, 2, 1], [81, 30, 14, 18, 0, 3],
+          [106, 31, 15, 15, 3, 2], [131, 30, 16, 18, 1, 1], [156, 30, 17, 15, 2, 3], [181, 31, 18, 18, 0, 2],
+          [5, 55, 14, 16, 1, 2], [30, 56, 15, 13, 2, 1], [55, 55, 16, 16, 0, 3], [80, 55, 17, 13, 3, 2],
+          [105, 56, 18, 16, 1, 1], [130, 55, 19, 13, 2, 3], [155, 55, 14, 16, 0, 2], [180, 56, 15, 13, 3, 1],
+          [5, 80, 17, 17, 2, 1], [30, 81, 18, 14, 0, 3], [55, 80, 19, 17, 3, 2], [130, 80, 16, 14, 0, 2],
+          [155, 80, 17, 17, 3, 1], [180, 81, 18, 14, 1, 3], [6, 105, 14, 18, 0, 3], [31, 106, 15, 15, 3, 2],
+          [56, 105, 16, 18, 1, 1], [131, 105, 19, 15, 3, 1], [156, 105, 14, 18, 1, 3], [181, 106, 15, 15, 2, 2],
+          [5, 130, 17, 13, 3, 2], [30, 131, 18, 16, 1, 1], [55, 130, 19, 13, 2, 3], [80, 130, 14, 16, 0, 2],
+          [105, 131, 15, 13, 3, 1], [130, 130, 16, 16, 1, 3], [155, 130, 17, 13, 2, 2], [180, 131, 18, 16, 0, 1],
+          [5, 155, 14, 14, 1, 1], [30, 156, 15, 17, 2, 3], [55, 155, 16, 14, 0, 2], [80, 155, 17, 17, 3, 1],
+          [105, 156, 18, 14, 1, 3], [130, 155, 19, 17, 2, 2], [155, 155, 14, 14, 0, 1], [180, 156, 15, 17, 3, 3],
+          [6, 180, 17, 15, 2, 3], [31, 181, 18, 18, 0, 2], [56, 180, 19, 15, 3, 1], [81, 180, 14, 18, 1, 3],
+          [106, 181, 15, 15, 2, 2], [131, 180, 16, 18, 0, 1], [156, 180, 17, 15, 3, 3], [181, 181, 18, 18, 1, 2]
+        ]
       }
     }
   },
-  "simulation": {"ticks_per_second": 20, "starting_builder_gold": 100, "starting_builder_wood": 12, "preparation_seconds": 35, "midgame_seconds": 120, "endgame_seconds": 330, "upgrade_seconds": 3, "repair_interval": 1, "repair_gold": 1, "repair_amount": 12, "elf_fog_cell_size": 4, "elf_sight": 10, "building_sight": 7, "construction_seconds": 2, "gate_repair_range": 1.25, "gate_repair_per_second": 12, "wood_per_second": 5, "bot_action_interval_seconds": 1},
+  "simulation": {"ticks_per_second": 20, "starting_builder_gold": 100, "starting_builder_wood": 0, "preparation_seconds": 35, "midgame_seconds": 120, "endgame_seconds": 330, "upgrade_seconds": 3, "repair_interval": 1, "repair_gold": 1, "repair_amount": 12, "elf_fog_cell_size": 4, "elf_sight": 10, "building_sight": 7, "construction_seconds": 2, "gate_repair_range": 1.25, "gate_repair_per_second": 12, "wood_per_second": 5, "bot_action_interval_seconds": 1},
   "units": {
     "builder": {"name": "Эльф", "size": 1, "speed": 5.0, "health": 100, "spawn_offset": [-12, 0], "model": "res://models/builder.glb"},
     "hunter": {"name": "Тролль", "size": 2, "speed": 5.0, "health": 500, "regeneration_per_second": 2, "attack_damage": 20, "attacks_per_second": 1.0, "attack_windup_fraction": 0.35, "fortification_damage_multiplier": 0.4, "armor": 0, "armor_scale": 100, "attack_range": 2.25, "spawn_offset": [0, -1], "model": "res://models/hunter.glb"}
   },
   "buildings": {
     "wall": {"description": "Перекрывает проход. Улучшения повышают прочность и броню.", "name": "Стена", "size": 2, "wood_cost": 3, "max_level": 6, "tiers": ["Деревянная", "Укреплённая", "Каменная", "Стальная", "Рунная", "Зачарованная"], "health": 100, "armor": 0, "armor_scale": 100, "cost": 10, "upgrade_cost": 20, "upgrade_health": 50, "upgrade_armor": 12, "magic_resistance": [0.0, 0.0, 0.08, 0.12, 0.20, 0.30], "model": "res://models/wall.glb"},
-    "gate": {"description": "Шестиклеточное заграждение. Выделите ворота, чтобы поднять или опустить их.", "name": "Ворота", "size": 2, "depth": 6, "cost": 20, "health": 300, "armor": 15, "upgrade_cost_per_level": 30, "upgrade_health": 85, "upgrade_armor": 9, "max_level": 15, "model": "res://models/gate.glb"},
+    "gate": {"description": "Шестиклеточное заграждение. Выделите ворота, чтобы поднять или опустить их.", "name": "Ворота", "size": 2, "depth": 6, "cost": 20, "health": 300, "armor": 15, "upgrade_cost_per_level": 30, "upgrade_health": 85, "upgrade_armor": 9, "max_level": 15, "upgrade_requirements": {"6": {"camp": 2, "wall": 3}, "11": {"camp": 3, "wall": 5}}, "model": "res://models/gate.glb"},
     "tower": {"description": "Быстро стреляет по троллю в радиусе действия.", "name": "Стреловая башня", "size": 1, "wood_cost": 5, "damage": 8, "shot_interval": 1.0, "health": 125, "upgrade_cost": 50, "upgrade_health": 50, "cost": 50, "damage_per_second": 8, "range": 6, "model": "res://models/tower.glb"},
-    "plug": {"description": "Занимает одну клетку. Можно убрать той же командой.", "name": "Камень", "size": 1, "health": 50, "cost": 5, "upgrade_cost": 10, "upgrade_health": 25, "model": "res://models/plug.glb"},
-    "mine": {"description": "Автоматически добывает золото. Улучшения увеличивают доход.", "name": "Золотая шахта", "size": 2, "health": 125, "cost": 45, "wood_cost": 5, "resource": "gold", "income": 3, "upgrade_income": 2, "upgrade_cost_per_level": 40, "upgrade_health": 35, "model": ""},
-    "mill": {"description": "Автоматически производит древесину для строительства и исследований.", "name": "Лесопилка", "size": 2, "health": 120, "cost": 30, "resource": "wood", "income": 2, "upgrade_income": 1, "upgrade_cost_per_level": 30, "upgrade_health": 30, "model": ""},
+    "mine": {"description": "Автоматически добывает золото. Улучшения увеличивают доход.", "name": "Золотая шахта", "upgrade_requirements": {"3": {"camp": 2}, "5": {"camp": 3}}, "size": 2, "health": 125, "cost": 45, "wood_cost": 5, "resource": "gold", "income": 3, "upgrade_income": 2, "upgrade_cost_per_level": 40, "upgrade_health": 35, "model": ""},
+    "mill": {"description": "Распиливает заготовленную древесину и позволяет нанимать лесорубов. Рабочие рубят ближайшие доступные деревья и доставляют брёвна на лесопилку.", "name": "Лесопилка", "upgrade_requirements": {"3": {"camp": 2}, "5": {"camp": 3}}, "size": 2, "health": 120, "cost": 30, "delivery_bonus": 3, "upgrade_cost_per_level": 30, "upgrade_health": 30, "model": ""},
     "crystal": {"description": "Производит кристаллы для магической и ядовитой башен.", "name": "Кристальный карьер", "size": 2, "health": 125, "cost": 100, "wood_cost": 25, "tech": 3, "resource": "crystals", "income": 1, "upgrade_income": 1, "upgrade_cost_per_level": 65, "model": ""},
-    "cannon": {"description": "Редкие залпы с высоким физическим уроном.", "name": "Пушечная башня", "size": 1, "health": 150, "cost": 80, "wood_cost": 15, "tech": 2, "damage": 34, "shot_interval": 2.2, "range": 7, "upgrade_cost_per_level": 45, "upgrade_health": 50, "model": ""},
-    "frost": {"description": "Выстрелы замедляют движение и атаки тролля.", "name": "Ледяная башня", "size": 1, "health": 125, "cost": 85, "wood_cost": 15, "tech": 2, "damage": 10, "shot_interval": 1.3, "range": 6, "effect": "frost", "effect_seconds": 1.5, "effect_power": 0.28, "upgrade_cost_per_level": 45, "upgrade_health": 40, "model": ""},
-    "fire": {"description": "Выстрелы поджигают тролля и наносят периодический урон.", "name": "Огненная башня", "size": 1, "health": 125, "cost": 85, "wood_cost": 18, "tech": 2, "damage": 9, "shot_interval": 1.1, "range": 6, "effect": "burn", "effect_seconds": 2.5, "effect_power": 8, "upgrade_cost_per_level": 45, "upgrade_health": 40, "model": ""},
-    "arcane": {"description": "Наносит магический урон и сжигает ману.", "name": "Магическая башня", "size": 1, "health": 130, "cost": 120, "wood_cost": 30, "crystal_cost": 12, "tech": 3, "damage": 18, "shot_interval": 1.25, "range": 7, "effect": "mana_burn", "effect_power": 9, "upgrade_cost_per_level": 55, "upgrade_health": 45, "model": ""},
-    "poison": {"description": "Накладывает яд и ослабляет восстановление здоровья.", "name": "Ядовитая башня", "size": 1, "health": 125, "cost": 110, "wood_cost": 24, "crystal_cost": 8, "tech": 3, "damage": 7, "shot_interval": 1.2, "range": 6, "effect": "poison", "effect_seconds": 3, "effect_power": 5, "upgrade_cost_per_level": 50, "upgrade_health": 40, "model": ""},
-    "repair": {"description": "Чинит повреждённые союзные здания поблизости за золото.", "name": "Ремонтная станция", "size": 1, "health": 120, "cost": 70, "wood_cost": 12, "tech": 2, "repair_radius": 5, "upgrade_cost_per_level": 40, "upgrade_health": 40, "model": ""},
+    "cannon": {"specialization": true, "description": "Редкие залпы с высоким физическим уроном.", "name": "Пушечная башня", "size": 1, "health": 150, "cost": 80, "wood_cost": 15, "tech": 2, "damage": 34, "shot_interval": 2.2, "range": 7, "upgrade_cost_per_level": 45, "upgrade_health": 50, "model": ""},
+    "frost": {"specialization": true, "description": "Выстрелы замедляют движение и атаки тролля.", "name": "Ледяная башня", "size": 1, "health": 125, "cost": 85, "wood_cost": 15, "tech": 2, "damage": 10, "shot_interval": 1.3, "range": 6, "effect": "frost", "effect_seconds": 1.5, "effect_power": 0.28, "upgrade_cost_per_level": 45, "upgrade_health": 40, "model": ""},
+    "fire": {"specialization": true, "description": "Выстрелы поджигают тролля и наносят периодический урон.", "name": "Огненная башня", "size": 1, "health": 125, "cost": 85, "wood_cost": 18, "tech": 2, "damage": 9, "shot_interval": 1.1, "range": 6, "effect": "burn", "effect_seconds": 2.5, "effect_power": 8, "upgrade_cost_per_level": 45, "upgrade_health": 40, "model": ""},
+    "arcane": {"specialization": true, "research_key": "arcane_unlock", "description": "Наносит магический урон и сжигает ману.", "name": "Магическая башня", "size": 1, "health": 130, "cost": 120, "wood_cost": 30, "crystal_cost": 12, "tech": 3, "damage": 18, "shot_interval": 1.25, "range": 7, "effect": "mana_burn", "effect_power": 9, "upgrade_cost_per_level": 55, "upgrade_health": 45, "model": ""},
+    "poison": {"specialization": true, "research_key": "poison_unlock", "description": "Накладывает яд и ослабляет восстановление здоровья.", "name": "Ядовитая башня", "size": 1, "health": 125, "cost": 110, "wood_cost": 24, "crystal_cost": 8, "tech": 3, "damage": 7, "shot_interval": 1.2, "range": 6, "effect": "poison", "effect_seconds": 3, "effect_power": 5, "upgrade_cost_per_level": 50, "upgrade_health": 40, "model": ""},
+    "repair": {"description": "Нанимает инженеров, которые подходят к зданиям и чинят их. Каждый уровень казармы открывает следующий тир.", "name": "Казарма инженеров", "size": 2, "health": 150, "cost": 70, "wood_cost": 12, "tech": 2, "max_level": 3, "upgrade_cost_per_level": 55, "upgrade_health": 40, "upgrade_requirements": {"2": {"camp": 2, "wall": 2}, "3": {"camp": 3, "research": 2}}, "model": ""},
     "watch": {"description": "Увеличивает радиус обнаружения тролля.", "name": "Обсерватория", "size": 1, "health": 115, "cost": 55, "wood_cost": 8, "tech": 2, "sight": 16, "upgrade_cost_per_level": 35, "upgrade_health": 35, "model": ""},
-    "research": {"description": "Открывает исследования для всей базы: от брони до дохода.", "name": "Исследовательский центр", "size": 2, "health": 150, "cost": 80, "wood_cost": 15, "tech": 2, "upgrade_cost_per_level": 45, "upgrade_health": 40, "model": ""},
+    "research": {"description": "Открывает исследования для всей базы: от брони до дохода.", "name": "Исследовательский центр", "max_level": 3, "upgrade_requirements": {"3": {"camp": 3}}, "size": 2, "health": 150, "cost": 80, "wood_cost": 15, "tech": 2, "upgrade_cost_per_level": 45, "upgrade_health": 40, "model": ""},
     "elf_shop": {"description": "Продаёт эльфу зелья и снаряжение для защиты и ремонта.", "name": "Лавка эльфов", "size": 1, "health": 100, "cost": 60, "wood_cost": 10, "tech": 2, "upgrade_cost_per_level": 30, "upgrade_health": 30, "model": ""},
     "shop": {"name": "Лавка", "size": 1, "model": "res://models/hunter_shop.glb"},
-    "tree": {"name": "Дерево", "size": 1, "wood": 30, "model": "res://models/tree.glb"},
-    "camp": {"description": "Главное здание эльфа. Даёт золото и открывает следующие технологии.", "name": "Ратуша", "cost": 0, "size": 2, "health": 250, "max_level": 3, "upgrade_health": 100, "income_per_second": 2, "upgrade_cost_per_level": 100, "upgrade_income": 2, "model": "res://models/camp.glb"}
+    "tree": {"name": "Дерево", "size": 1, "wood": 30, "regrow_seconds": 12, "model": "res://models/tree.glb"},
+    "camp": {"description": "Главное здание эльфа. Даёт золото и открывает следующие технологии.", "name": "Ратуша", "upgrade_requirements": {"3": {"wall": 3}}, "cost": 0, "size": 2, "health": 250, "max_level": 3, "upgrade_health": 100, "income_per_second": 2, "upgrade_cost_per_level": 100, "upgrade_income": 2, "model": "res://models/camp.glb"}
   },
+  "forestry": {"hire_gold": 25, "hire_seconds": 3, "base_slots": 2, "max_slots": 5, "worker_health": 45, "worker_speed": 4.8, "chop_per_second": 6, "load": 18, "work_radius": 32},
+  "engineers": {"limit": 3, "seconds": 4, "tiers": {
+    "1": {"name": "Инженер T1", "cost": 45, "health": 65, "speed": 4.5, "repair": 14},
+    "2": {"name": "Инженер T2", "cost": 85, "wood_cost": 15, "health": 90, "speed": 4.7, "repair": 25},
+    "3": {"name": "Инженер T3", "cost": 140, "wood_cost": 30, "crystal_cost": 5, "health": 125, "speed": 5, "repair": 42}
+  }},
   "hero": {
     "base_mana": 100, "mana_per_second": 4, "level_cap": 10, "xp_step": 40, "recon_target": 3, "recon_xp": 25, "recon_gold": 20, "stat_points_per_level": 2,
     "structure_xp_per_health": 0.22, "structure_destroy_xp": 12, "tower_destroy_xp": 20, "kill_xp": 55, "kill_gold": 45,
@@ -70,7 +122,7 @@
     "hasten": {"description": "Ускоряет строительство и модернизацию.", "name": "Ускоренное строительство", "key": "Q", "target": "self", "mana": 20, "cooldown": 24, "duration": 8, "power": 2},
     "hide": {"description": "Скрывает эльфа до строительства, ремонта или применения другого навыка.", "name": "Невидимость", "key": "W", "target": "self", "mana": 24, "cooldown": 24, "duration": 8},
     "escape": {"description": "Временно увеличивает скорость эльфа.", "name": "Побег", "key": "E", "target": "self", "mana": 18, "cooldown": 17, "duration": 4, "power": 2.5},
-    "teleport": {"description": "После подготовки переносит эльфа к целому союзному зданию.", "name": "Телепортация", "key": "R", "target": "ally", "mana": 32, "cooldown": 26, "duration": 2},
+    "teleport": {"description": "Мгновенно переносит эльфа к указанной точке. Если она далеко, переносит в её сторону на максимально возможную дальность.", "name": "Блинк", "key": "R", "target": "point", "mana": 32, "cooldown": 26, "range": 10},
     "shield": {"description": "Временно снижает урон по эльфу или выбранному союзному сооружению.", "name": "Магический щит", "key": "T", "target": "ally", "mana": 24, "cooldown": 18, "duration": 5, "power": 0.45},
     "emergency": {"description": "Мгновенно восстанавливает прочность выбранного сооружения.", "name": "Аварийный ремонт", "key": "Y", "target": "ally", "mana": 26, "cooldown": 21, "range": 4, "power": 42}
   },
@@ -81,13 +133,15 @@
     "tools": {"name": "Аварийный набор", "cost": 32, "power": 0.60, "duration": 24}
   },
   "research": {
-    "damage": {"name": "Наконечники", "cost": 65, "wood": 15, "power": 0.2},
-    "rate": {"name": "Быстрый взвод", "cost": 70, "wood": 18, "power": 0.18},
-    "armor": {"name": "Укрепление", "cost": 75, "wood": 20, "power": 12},
-    "repair": {"name": "Инструменты", "cost": 65, "wood": 12, "power": 0.3},
-    "economy": {"name": "Управление", "cost": 85, "wood": 16, "power": 0.25},
-    "range": {"name": "Дальномеры", "cost": 80, "wood": 20, "power": 1},
-    "resist": {"name": "Защитные руны", "cost": 95, "wood": 20, "crystals": 5, "power": 0.23}
+    "damage": {"description": "Башни наносят на 20% больше базового урона за ранг.", "name": "Наконечники", "cost": 65, "wood": 15, "power": 0.2},
+    "rate": {"description": "Каждый ранг добавляет 18% к темпу стрельбы башен.", "name": "Быстрый взвод", "cost": 70, "wood": 18, "power": 0.18},
+    "armor": {"description": "Каждый ранг даёт всем сооружениям +12 брони.", "name": "Укрепление", "cost": 75, "wood": 20, "power": 12},
+    "repair": {"description": "Каждый ранг усиливает ремонт сооружений на 30% от базового значения.", "name": "Инструменты", "cost": 65, "wood": 12, "power": 0.3},
+    "economy": {"description": "Каждый ранг увеличивает доход от зданий на 25% от базового значения.", "name": "Управление", "cost": 85, "wood": 16, "power": 0.25},
+    "range": {"description": "За каждый ранг башни стреляют на одну клетку дальше.", "name": "Дальномеры", "lab": 2, "cost": 80, "wood": 20, "power": 1},
+    "resist": {"description": "Каждый ранг добавляет 23 процентных пункта защиты сооружений от магии. Предел сопротивления — 80%.", "name": "Защитные руны", "lab": 3, "cost": 95, "wood": 20, "crystals": 5, "power": 0.23},
+    "arcane_unlock": {"name": "Магические ядра", "description": "Открывает Магическую башню в списке специализаций.", "lab": 3, "once": true, "cost": 180, "wood": 45, "crystals": 15},
+    "poison_unlock": {"name": "Алхимические снаряды", "description": "Открывает Ядовитую башню в списке специализаций.", "lab": 3, "once": true, "cost": 160, "wood": 45, "crystals": 12}
   },
   "hunter_damage_gold_multiplier": 0.5,
   "hunter_outpost": {
@@ -107,21 +161,21 @@
     }
   },
   "items": {
-    "ironmaul": {"name": "Кувалда осады", "shop": "attack_t2", "cost": 190, "damage_bonus": 42, "siege_bonus": 0.32, "quality": 2},
-    "bloodblade": {"name": "Клинок раскола", "shop": "attack_t2", "cost": 210, "damage_bonus": 36, "penetration": 28, "critical": 0.16, "quality": 2},
-    "warmarch": {"name": "Бубен похода", "shop": "attack_t2", "cost": 175, "attack_speed_bonus": 0.55, "damage_bonus": 16, "quality": 2},
-    "runeguard": {"name": "Рунный панцирь", "shop": "survival_t2", "cost": 185, "health_bonus": 270, "armor_bonus": 42, "quality": 2},
-    "everspring": {"name": "Родниковое ядро", "shop": "survival_t2", "cost": 190, "health_bonus": 190, "regeneration_bonus": 8, "quality": 2},
-    "greyward": {"name": "Хранитель тумана", "shop": "survival_t2", "cost": 200, "magic_resist": 0.32, "health_bonus": 200, "quality": 2},
-    "windboots": {"name": "Сапоги грозы", "shop": "speed_t2", "cost": 175, "speed_bonus": 2.65, "slow_resist": 0.28, "quality": 2},
-    "dustring": {"name": "Кольцо пыльной бури", "shop": "speed_t2", "cost": 165, "speed_bonus": 1.6, "attack_speed_bonus": 0.4, "quality": 2},
-    "swiftcharm": {"name": "Печать спешки", "shop": "speed_t2", "cost": 205, "speed_bonus": 2.0, "cooldown_reduction": 0.22, "quality": 2},
+    "ironmaul": {"name": "Кувалда осады", "shop": "attack_t2", "cost": 800, "damage_bonus": 42, "siege_bonus": 0.32, "quality": 2},
+    "bloodblade": {"name": "Клинок раскола", "shop": "attack_t2", "cost": 960, "damage_bonus": 36, "penetration": 28, "critical": 0.16, "quality": 2},
+    "warmarch": {"name": "Бубен похода", "shop": "attack_t2", "cost": 750, "attack_speed_bonus": 0.55, "damage_bonus": 16, "quality": 2},
+    "runeguard": {"name": "Рунный панцирь", "shop": "survival_t2", "cost": 850, "health_bonus": 270, "armor_bonus": 42, "quality": 2},
+    "everspring": {"name": "Родниковое ядро", "shop": "survival_t2", "cost": 900, "health_bonus": 190, "regeneration_bonus": 8, "quality": 2},
+    "greyward": {"name": "Хранитель тумана", "shop": "survival_t2", "cost": 950, "magic_resist": 0.32, "health_bonus": 200, "quality": 2},
+    "windboots": {"name": "Сапоги грозы", "shop": "speed_t2", "cost": 780, "speed_bonus": 2.65, "slow_resist": 0.28, "quality": 2},
+    "dustring": {"name": "Кольцо пыльной бури", "shop": "speed_t2", "cost": 700, "speed_bonus": 1.6, "attack_speed_bonus": 0.4, "quality": 2},
+    "swiftcharm": {"name": "Печать спешки", "shop": "speed_t2", "cost": 920, "speed_bonus": 2.0, "cooldown_reduction": 0.22, "quality": 2},
     "claws": {"name": "Зубцы из кремня", "shop": "attack", "cost": 30, "damage_bonus": 8},
     "axe": {"name": "Секира кузни", "shop": "attack", "cost": 65, "damage_bonus": 15},
     "fang": {"name": "Багровый клык", "shop": "attack", "cost": 105, "damage_bonus": 23, "critical": 0.12, "quality": 2},
     "drum": {"name": "Барабан натиска", "shop": "attack", "cost": 55, "attack_speed_bonus": 0.35},
     "hammer": {"name": "Молот разлома", "shop": "attack", "cost": 140, "damage_bonus": 28, "attack_speed_bonus": 0.25, "siege_bonus": 0.2, "quality": 2},
-    "armor": {"name": "Панцирь коры", "shop": "survival", "cost": 40, "health_bonus": 90},
+    "armor": {"description": "Каждый ранг даёт всем сооружениям +12 брони.", "name": "Панцирь коры", "shop": "survival", "cost": 40, "health_bonus": 90},
     "charm": {"name": "Янтарный оберег", "shop": "survival", "cost": 75, "health_bonus": 150, "regeneration_bonus": 2},
     "heart": {"name": "Сердце гранита", "shop": "survival", "cost": 125, "health_bonus": 240, "regeneration_bonus": 4, "lifesteal": 0.1, "quality": 2},
     "shield": {"description": "Временно снижает урон по эльфу или выбранному союзному сооружению.", "name": "Щит из сланца", "shop": "survival", "cost": 60, "armor_bonus": 25},

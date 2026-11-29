@@ -45,11 +45,11 @@ func render(key: String, tint: Color, label: String, hint: String, locked: bool)
 
 
 func _apply_style() -> void:
-	var stroke := Color("#36434c") if item.is_empty() else accent.darkened(0.55)
-	add_theme_stylebox_override("normal", _style(Color("#192329"), stroke))
-	add_theme_stylebox_override("hover", _style(Color("#273841"), stroke.lightened(0.2)))
-	add_theme_stylebox_override("pressed", _style(Color("#31434a"), stroke))
-	add_theme_stylebox_override("disabled", _style(Color("#131c21"), stroke.darkened(0.18)))
+	var stroke := Color("#79654f") if item.is_empty() else accent.darkened(0.55)
+	add_theme_stylebox_override("normal", _style(Color("#332b2d"), stroke))
+	add_theme_stylebox_override("hover", _style(Color("#514335"), stroke.lightened(0.2)))
+	add_theme_stylebox_override("pressed", _style(Color("#654d37"), stroke))
+	add_theme_stylebox_override("disabled", _style(Color("#2a2528"), stroke.darkened(0.18)))
 
 
 func _style(fill: Color, stroke: Color) -> StyleBoxFlat:

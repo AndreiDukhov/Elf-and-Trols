@@ -26,7 +26,7 @@ func configure(simulation: MatchState, stat_row: HBoxContainer) -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
 	add_child(box)
-	heading = _label("Способности", 13, Color("#d0dbd0"))
+	heading = _label("Способности", 13, Color("#deccb2"))
 	box.add_child(heading)
 	hunter_grid = _action_grid(box)
 	hunter_grid.columns = 5
@@ -38,6 +38,11 @@ func configure(simulation: MatchState, stat_row: HBoxContainer) -> void:
 	_building_action("gate", "Ворота [8]")
 	_building_action("repair_selected", "Ремонт")
 	_building_action("research_menu", "Исследования")
+	_building_action("specialize_menu", "Специализация")
+	_building_action("engineer_menu", "Заказать инженеров")
+	_building_action("clear_building_queue", "Очистить очередь")
+	building_actions["clear_building_queue"].hide()
+	_building_action("hire_woodcutter", "Нанять лесоруба")
 	_building_action("shop_menu", "Открыть лавку")
 	_building_action("remove", "Снос [3]")
 	_building_action("return", "К эльфу")
@@ -90,10 +95,10 @@ func _icon_cell(parent: GridContainer, mark: String, shortcut: String, height: i
 	var button := Button.new()
 	button.focus_mode = Control.FOCUS_NONE
 	button.custom_minimum_size = Vector2(44, height)
-	button.add_theme_stylebox_override("normal", _tile(Color("#202f34"), Color("#49625d")))
-	button.add_theme_stylebox_override("hover", _tile(Color("#334946"), Color("#85aea0")))
-	button.add_theme_stylebox_override("pressed", _tile(Color("#3f5851"), Color("#a7c5b0")))
-	button.add_theme_stylebox_override("disabled", _tile(Color("#192328"), Color("#344541")))
+	button.add_theme_stylebox_override("normal", _tile(Color("#3a3437"), Color("#82684d")))
+	button.add_theme_stylebox_override("hover", _tile(Color("#554538"), Color("#c1996a")))
+	button.add_theme_stylebox_override("pressed", _tile(Color("#705437"), Color("#e1b67c")))
+	button.add_theme_stylebox_override("disabled", _tile(Color("#2e292c"), Color("#5b4e44")))
 	parent.add_child(button)
 	var icon := RtsIcon.new()
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -148,9 +153,9 @@ func _building_action(key: String, text: String) -> void:
 	button.focus_mode = Control.FOCUS_NONE
 	button.custom_minimum_size.y = 24
 	button.add_theme_font_size_override("font_size", 13)
-	button.add_theme_stylebox_override("normal", _tile(Color("#202f34"), Color("#49625d")))
-	button.add_theme_stylebox_override("hover", _tile(Color("#334946"), Color("#85aea0")))
-	button.add_theme_stylebox_override("disabled", _tile(Color("#192328"), Color("#344541")))
+	button.add_theme_stylebox_override("normal", _tile(Color("#3a3437"), Color("#82684d")))
+	button.add_theme_stylebox_override("hover", _tile(Color("#554538"), Color("#c1996a")))
+	button.add_theme_stylebox_override("disabled", _tile(Color("#2e292c"), Color("#5b4e44")))
 	button.pressed.connect(action_requested.emit.bind(key))
 	building_panel.add_child(button)
 	building_actions[key] = button
@@ -167,6 +172,10 @@ func _refresh_building_actions(player_id: int, building: Dictionary) -> void:
 	building_actions["upgrade"].visible = own
 	building_actions["gate"].visible = own and kind == "gate"
 	building_actions["research_menu"].visible = own and kind == "research"
+	building_actions["specialize_menu"].visible = own and kind == "tower"
+	building_actions["engineer_menu"].visible = own and kind == "repair"
+	building_actions["clear_building_queue"].hide()
+	building_actions["hire_woodcutter"].visible = own and kind == "mill"
 	building_actions["shop_menu"].visible = own and kind == "elf_shop"
 	building_actions["remove"].visible = own
 	building_actions["remove"].tooltip_text = "Включает режим сноса. Затем щёлкни по своему сооружению."
@@ -204,7 +213,7 @@ func _refresh_ability(player_id: int, key: String, cell: Dictionary) -> void:
 
 func _add_stat(key: String, title: String) -> void:
 	var tile := PanelContainer.new()
-	tile.add_theme_stylebox_override("panel", _tile(Color("#18262a"), Color("#334844")))
+	tile.add_theme_stylebox_override("panel", _tile(Color("#2e282b"), Color("#685344")))
 	tile.mouse_filter = Control.MOUSE_FILTER_STOP
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 2)

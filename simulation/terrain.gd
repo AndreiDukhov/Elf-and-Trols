@@ -3,6 +3,10 @@ extends RefCounted
 var sites: Array[Dictionary] = []
 var cliffs: Dictionary = {}
 var hill_cells: Dictionary = {}
+var ramp_cells: Dictionary = {}
+var _site_chunks: Dictionary = {}
+var _contour_offset: float
+const CHUNK: int = 8
 var gate_mouths: Dictionary = {}
 const DIRECTIONS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.UP, Vector2i.DOWN]
 var height: float
@@ -12,13 +16,14 @@ var ramp_reveal: float
 var hill_reveal: float
 
 
-func _init(definition: Dictionary, layout: Array, entrance_width: int, seed_value: int) -> void:
+func _init(definition: Dictionary, layout: Array, entrance_width: int, seed_value: int, size: int = 0) -> void:
 	height = float(definition["hill_height"])
 	gate_width = entrance_width
 	ramp_reveal = float(definition["ramp_reveal_fraction"])
 	hill_reveal = float(definition["hill_reveal_fraction"])
 	var random := RandomNumberGenerator.new()
 	random.seed = seed_value
+	_contour_offset = float(posmod(seed_value, 96503)) * 0.11
 	var jitter := int(definition["jitter"])
 	for dimensions: Array in layout:
 		var origin := Vector2i(int(dimensions[0]), int(dimensions[1]))
@@ -43,6 +48,15 @@ func _init(definition: Dictionary, layout: Array, entrance_width: int, seed_valu
 		var gate_dims := Vector2i(2, gate_width) if horizontal else Vector2i(gate_width, 2)
 		var gate_area := Rect2i(gate, gate_dims)
 		var site_id := sites.size()
+		var nearby := hill.merge(ramp).grow(1)
+		for cy: int in range(nearby.position.y >> 3, (nearby.end.y >> 3) + 1):
+			for cx: int in range(nearby.position.x >> 3, (nearby.end.x >> 3) + 1):
+				var key := Vector2i(cx, cy)
+				var entries: Array = _site_chunks.get_or_add(key, [])
+				entries.append(site_id)
+		for z: int in range(ramp.position.y, ramp.end.y):
+			for x: int in range(ramp.position.x, ramp.end.x):
+				ramp_cells[Vector2i(x, z)] = site_id
 		sites.append({
 			"area": hill, "gate": gate, "camp": origin + Vector2i(2, 2),
 			"ramp": ramp, "direction": direction, "bevel": bevel, "edge_seed": random.randf_range(0.0, TAU)
@@ -67,7 +81,31 @@ func _init(definition: Dictionary, layout: Array, entrance_width: int, seed_valu
 					if not _inside(hill, cell + step, bevel):
 						cliffs[cell] = true
 						break
-		_plant_trees(hill)
+	for site: Dictionary in sites:
+		_plant_trees(site["area"], random)
+	if size > 0:
+		_plant_groves(Vector2i.ONE * (size >> 1), random)
+
+
+func _plant_groves(center: Vector2i, random: RandomNumberGenerator) -> void:
+	var groves: Array[Vector2i] = [Vector2i(-17, -13), Vector2i(17, -14),
+		Vector2i(-18, 13), Vector2i(18, 11), Vector2i(-26, -3), Vector2i(27, 3)]
+	for offset: Vector2i in groves:
+		var origin := center + offset
+		for y: int in range(-4, 5, 4):
+			for x: int in range(-4, 5, 4):
+				var cell := origin + Vector2i(x, y) + Vector2i(random.randi_range(0, 1), random.randi_range(0, 1))
+				if random.randf() < 0.38:
+					continue
+				var clear := true
+				for site: Dictionary in sites:
+					var hill: Rect2i = site["area"]
+					var ramp: Rect2i = site["ramp"]
+					if hill.merge(ramp).grow(5).has_point(cell):
+						clear = false
+						break
+				if clear:
+					tree_cells.append(cell)
 
 
 func _inside(area: Rect2i, cell: Vector2i, bevel: int) -> bool:
@@ -89,22 +127,34 @@ func gate_rotated(anchor: Vector2i) -> bool:
 	return false
 
 
-func _plant_trees(hill: Rect2i) -> void:
-	var half_width := hill.size.x >> 1
-	var south := hill.size.y - 2
-	var offsets: Array[Vector2i] = [
-		Vector2i(2, 1), Vector2i(half_width, 1), Vector2i(hill.size.x - 5, 1),
-		Vector2i(1, 4), Vector2i(1, 8), Vector2i(1, hill.size.y - 5),
-		Vector2i(3, south), Vector2i(half_width, south), Vector2i(hill.size.x - 5, south)
-	]
-	for offset: Vector2i in offsets:
-		var cell := hill.position + offset
-		if hill_cells.has(cell) and not cliffs.has(cell) and region_at(Vector2(cell) + Vector2(0.5, 0.5)) % 2 == 1:
-			tree_cells.append(cell)
+func _plant_trees(hill: Rect2i, random: RandomNumberGenerator) -> void:
+	var reserve := Rect2i(hill.position + Vector2i(2, 2), Vector2i(6, 5))
+	for y: int in range(1, hill.size.y - 1):
+		for x: int in range(1, hill.size.x - 1):
+			var cell := hill.position + Vector2i(x, y)
+			var margin := mini(mini(x, hill.size.x - x - 1), mini(y, hill.size.y - y - 1))
+			if margin > 2 or reserve.has_point(cell) or cliffs.has(cell) or not hill_cells.has(cell):
+				continue
+			if ramp_cells.has(cell) or _beside_ramp(cell):
+				continue
+			var odds := 0.32 if margin == 1 else 0.11
+			if random.randf() < odds:
+				tree_cells.append(cell)
+
+
+func _beside_ramp(cell: Vector2i) -> bool:
+	for direction: Vector2i in DIRECTIONS:
+		if ramp_cells.has(cell + direction):
+			return true
+	return false
 
 
 func elevation(point: Vector2) -> float:
-	for site: Dictionary in sites:
+	var chunk := Vector2i(floori(point.x / CHUNK), floori(point.y / CHUNK))
+	var candidates: Array = _site_chunks.get(chunk, [])
+	var ground := 0.13 + sin(point.x * 0.16 + _contour_offset) * 0.07 + cos(point.y * 0.19) * 0.052
+	for index: int in candidates:
+		var site := sites[index]
 		var hill: Rect2i = site["area"]
 		var ramp: Rect2i = site["ramp"]
 		var hill_position := Vector2(hill.position)
@@ -126,25 +176,26 @@ func elevation(point: Vector2) -> float:
 			var diagonal := (margins.x + margins.y - float(site["bevel"])) * 0.7071
 			var edge := clampf(minf(minf(margins.x, margins.y), diagonal), 0.0, 1.0)
 			var shale := sin(point.x * 3.17 + point.y * 1.7 + float(site["edge_seed"]))
-			var corner := 1.0 - smoothstep(0.0, 1.2, maxf(margins.x, margins.y))
-			var contour := edge + edge * (1.0 - edge) * (shale * 0.62 - corner * 1.4)
-			hill_height = clampf(contour, 0.0, 1.0) * height
+			var ridge := sin(point.x * 0.81 + point.y * 0.52 + float(site["edge_seed"])) * sin(point.y * 1.14)
+			var contour := edge + edge * (1.0 - edge) * (shale * 0.67 + ridge * 0.25)
+			var plateau := height + sin(point.x * 0.54 + point.y * 0.32) * 0.12
+			hill_height = clampf(contour, 0.0, 1.0) * (plateau - ground)
 		if on_ramp:
 			var gradient := (along - low) / (high - low)
-			var ramp_height := height * (1.0 - gradient if direction.x + direction.y > 0 else gradient)
-			return lerpf(hill_height, ramp_height, 1.0 - smoothstep(0.0, 0.65, maxf(0.0, shoulder)))
-		return hill_height
-	return 0.0
+			var ascent := 1.0 - gradient if direction.x + direction.y > 0 else gradient
+			var ramp_height := lerpf(ground, height, ascent)
+			return lerpf(ground + hill_height, ramp_height, 1.0 - smoothstep(0.0, 0.65, maxf(0.0, shoulder)))
+		return ground + hill_height
+	return ground
 
 
 func region_at(point: Vector2) -> int:
-	for index: int in range(sites.size()):
-		var site: Dictionary = sites[index]
-		if Rect2(site["ramp"]).has_point(point):
-			return index * 2
-		if hill_cells.get(Vector2i(floori(point.x), floori(point.y)), -1) == index:
-			return index * 2 + 1
-	return -1
+	var cell := Vector2i(floori(point.x), floori(point.y))
+	var ramp: int = ramp_cells.get(cell, -1)
+	if ramp >= 0:
+		return ramp * 2
+	var hill: int = hill_cells.get(cell, -1)
+	return hill * 2 + 1
 
 
 func visible_regions(hunter: Vector2) -> Array[int]:

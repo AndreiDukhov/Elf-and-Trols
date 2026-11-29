@@ -52,10 +52,6 @@ func _draw() -> void:
 			_line(Vector2(17, 21), Vector2(17, 30), ink)
 			_line(Vector2(31, 21), Vector2(31, 30), ink)
 			_line(Vector2(24, 30), Vector2(24, 37), ink)
-		"plug":
-			_poly([Vector2(9, 31), Vector2(15, 15), Vector2(27, 10), Vector2(40, 22), Vector2(36, 36), Vector2(16, 38)], stone)
-			_poly([Vector2(15, 15), Vector2(27, 10), Vector2(30, 24), Vector2(19, 27)], stone.lightened(0.28))
-			_poly([Vector2(30, 24), Vector2(40, 22), Vector2(36, 36), Vector2(16, 38)], stone.darkened(0.34))
 		"tower":
 			_poly([Vector2(11, 10), Vector2(17, 10), Vector2(17, 15), Vector2(22, 15), Vector2(22, 10),
 				Vector2(27, 10), Vector2(27, 15), Vector2(32, 15), Vector2(32, 10), Vector2(38, 10),

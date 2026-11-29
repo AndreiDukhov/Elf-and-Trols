@@ -3,6 +3,15 @@ extends RefCounted
 const Terrain = preload("res://simulation/terrain.gd")
 const HeroProgress = preload("res://simulation/hero_progress.gd")
 const Unit = preload("res://simulation/unit_state.gd")
+const Forestry = preload("res://simulation/forestry.gd")
+const Development = preload("res://simulation/development.gd")
+const EngineerCompany = preload("res://simulation/engineer_company.gd")
+const UNIT_ORDERS := ["move_to", "attack", "gather_wood", "repair", "visit_shop", "cast",
+	"build_structure", "place_wall", "remove_wall", "build_tower", "build_gate", "build_camp"]
+const BUILDING_ORDERS := ["research", "upgrade_building", "upgrade_camp", "specialize", "hire_engineer", "hire_woodcutter", "elf_purchase"]
+const ORDER_LIMIT := 32
+const HALF_MAX_PRICE := 0x3fff_ffff_ffff_ffff
+
 
 var size: int
 var ticks_per_second: int
@@ -15,9 +24,12 @@ var crystals: Dictionary = {}
 var upgrades: Dictionary = {}
 var research: Dictionary = {}
 var repair_orders: Dictionary = {}
+var unit_orders: Dictionary = {}
+var building_orders: Dictionary = {}
+var hunter_shop_arrival: Dictionary = {}
+var _hunter_shop_order: String = ""
 var alerts: Dictionary = {}
 var ability_effects: Array[Dictionary] = []
-var _teleports: Dictionary = {}
 var _combat_random := RandomNumberGenerator.new()
 var _effect_id: int = 0
 var buildings: Dictionary = {}
@@ -45,6 +57,10 @@ var terrain: Terrain
 var construction: Dictionary = {}
 var wood: Dictionary = {}
 var gathering: Dictionary = {}
+var forestry := Forestry.new()
+var engineers := EngineerCompany.new()
+var _forest_changed: bool = false
+var biome: String
 var gate_repairs: Dictionary = {}
 var hunter_memory: Dictionary = {}
 var hunter_explored: Dictionary = {}
@@ -64,11 +80,13 @@ func _init(definitions: Dictionary, bot_count: int = 0, map_seed: int = 0, map_i
 	var preset: Dictionary = map["presets"].get(map_id, map["presets"]["small"])
 	size = int(preset["size"])
 	ticks_per_second = int(content["simulation"]["ticks_per_second"])
-	preparation_ticks = _ticks(float(content["simulation"]["preparation_seconds"]))
+	var base_preparation := float(content["simulation"]["preparation_seconds"])
+	preparation_ticks = _ticks(float(preset.get("preparation_seconds", base_preparation)) if base_preparation > 0.0 else 0.0)
+	biome = str(preset.get("biome", "woodland"))
 	hero = HeroProgress.new(content["hero"])
 	_combat_random.seed = map_seed
 	construction_ticks = maxi(1, roundi(float(content["simulation"]["construction_seconds"]) * ticks_per_second))
-	terrain = Terrain.new(map, preset["hills"], int(content["buildings"]["gate"]["depth"]), map_seed)
+	terrain = Terrain.new(map, preset["hills"], int(content["buildings"]["gate"]["depth"]), map_seed, size)
 	hunter_outpost = content["hunter_outpost"]
 	_outpost_cell = Vector2i.ONE * (size >> 1) + _cell(hunter_outpost["center_offset"])
 	hunter_inventory.resize(int(hunter_outpost["inventory_slots"]))
@@ -151,6 +169,61 @@ func _block_cell(grid: AStarGrid2D, footprint: int, cell: Vector2i) -> void:
 
 
 func apply_command(player_id: int, command: Dictionary) -> bool:
+	if not winner.is_empty() or not units.has(player_id) or units[player_id].health <= 0.0:
+		return false
+	var action := str(command.get("type", ""))
+	if action in BUILDING_ORDERS:
+		var cell: Variant = command.get("cell")
+		return cell is Vector2i and _queue_building_order(player_id, building_anchor(cell), command)
+	if command.get("queued") == true and action in UNIT_ORDERS:
+		if player_id == 2 and not hunt_started():
+			return false
+		return _append_order(unit_orders, player_id, command)
+	if not _apply_order(player_id, command):
+		return false
+	if action in UNIT_ORDERS or action == "cancel_move":
+		if action != "cast":
+			unit_orders.erase(player_id)
+		if player_id == 2 and action not in ["visit_shop", "cast"]:
+			_hunter_shop_order = ""
+	return true
+
+
+func _append_order(queues: Dictionary, key: Variant, command: Dictionary) -> bool:
+	var orders: Array = queues.get_or_add(key, [])
+	if orders.size() >= ORDER_LIMIT:
+		return false
+	var planned := command.duplicate()
+	planned.erase("queued")
+	orders.append(planned)
+	return true
+
+
+func _step_queued_orders() -> void:
+	if not _hunter_shop_order.is_empty() and units[2].path.is_empty():
+		if shop_in_range(_hunter_shop_order):
+			hunter_shop_arrival = {"shop": _hunter_shop_order, "tick": tick}
+		_hunter_shop_order = ""
+	for player_id: int in unit_orders.keys():
+		var unit: Unit = units[player_id]
+		if unit.health <= 0.0:
+			unit_orders.erase(player_id)
+			continue
+		if not unit.path.is_empty() or construction.has(player_id) or gathering.has(player_id) or repair_orders.has(player_id):
+			continue
+		if player_id == 2 and (not hunter_attack.is_empty() or tick < _swing_end and not _swing_order.is_empty()):
+			continue
+		var orders: Array = unit_orders[player_id]
+		while not orders.is_empty():
+			if _apply_order(player_id, orders.pop_front()):
+				break
+		if orders.is_empty():
+			unit_orders.erase(player_id)
+	for cell: Vector2i in building_orders.keys():
+		_start_building_order(cell)
+
+
+func _apply_order(player_id: int, command: Dictionary) -> bool:
 	if not winner.is_empty() or not units.has(player_id):
 		return false
 	var unit: Unit = units[player_id]
@@ -176,11 +249,24 @@ func apply_command(player_id: int, command: Dictionary) -> bool:
 			_cancel_construction(player_id)
 			gathering.erase(player_id)
 			repair_orders.erase(player_id)
-			_teleports.erase(player_id)
 			return true
 		"gather_wood":
 			var tree: Variant = command.get("cell")
 			return player_id != 2 and tree is Vector2i and _order_gather(player_id, tree)
+		"engineer_move", "engineer_repair", "dismiss_engineer":
+			var id: Variant = command.get("engineer")
+			if player_id == 2 or not id is int:
+				return false
+			if action == "dismiss_engineer":
+				return engineers.dismiss(player_id, id)
+			if action == "engineer_repair":
+				var cell: Variant = command.get("cell")
+				return cell is Vector2i and engineers.order_repair(self, player_id, id, cell)
+			var target: Variant = command.get("target")
+			return target is Vector2 and engineers.move(self, player_id, id, target)
+		"clear_building_queue":
+			var cell: Variant = command.get("cell")
+			return player_id != 2 and cell is Vector2i and building_at(cell).get("owner") == player_id and building_orders.erase(building_anchor(cell))
 		"spend_stat":
 			return player_id == 2 and _spend_stat(unit, str(command.get("stat", "")))
 		"learn":
@@ -192,7 +278,7 @@ func apply_command(player_id: int, command: Dictionary) -> bool:
 			return player_id == 2 and slot is int and _use_item(unit, slot)
 		"craft":
 			return player_id == 2 and _craft(unit, str(command.get("item", "")))
-		"repair", "research", "elf_purchase":
+		"repair":
 			var cell: Variant = command.get("cell")
 			return player_id != 2 and cell is Vector2i and _base_action(player_id, action, cell, str(command.get("key", "")))
 		"ping":
@@ -214,22 +300,19 @@ func apply_command(player_id: int, command: Dictionary) -> bool:
 		"sell_item":
 			var slot: Variant = command.get("slot")
 			return player_id == 2 and slot is int and _sell_item(unit, slot)
-		"place_wall", "toggle_plug", "remove_wall", "build_tower", "build_gate", "build_camp", "build_structure":
+		"place_wall", "remove_wall", "build_tower", "build_gate", "build_camp", "build_structure":
 			var cell: Variant = command.get("cell")
 			var kind := str(command.get("kind", ""))
 			var build_action := "build:" + kind if action == "build_structure" else action
-			return cell is Vector2i and _apply_build(player_id, build_action, cell)
+			var turns: Variant = command.get("turns", 0)
+			return cell is Vector2i and turns is int and _apply_build(player_id, build_action, cell, turns)
 		"toggle_gate":
 			var cell: Variant = command.get("cell")
 			return cell is Vector2i and _toggle_gate(player_id, cell)
-		"upgrade_building", "upgrade_camp":
-			var cell: Variant = command.get("cell")
-			return cell is Vector2i and _upgrade_building(player_id, cell, command["type"])
 		"cancel_move":
 			_cancel_construction(player_id)
 			gathering.erase(player_id)
 			repair_orders.erase(player_id)
-			_teleports.erase(player_id)
 			if player_id == 2:
 				_hunter_scouting = false
 				hunter_attack.clear()
@@ -285,44 +368,51 @@ func step() -> void:
 	tick += 1
 	for player_id: int in units:
 		var unit: Unit = units[player_id]
-		unit.previous_position = unit.position
-		if unit.health <= 0.0:
-			continue
-		var distance := movement_speed(player_id) / float(ticks_per_second)
-		while distance > 0.0 and not unit.path.is_empty():
-			if player_id == 2 and _hunter_scouting and unit.position == unit.center(unit.anchor):
-				var actual: AStarGrid2D = _grids[unit.size]
-				if actual.is_point_solid(unit.path[0]):
-					_record_hunter_collision(unit, unit.path[0])
-					unit.destination = Vector2i(-1, -1)
-					unit.path.clear()
-					break
-			var next := unit.center(unit.path[0])
-			var remaining := unit.position.distance_to(next)
-			unit.position = unit.position.move_toward(next, distance)
-			if remaining > distance:
-				break
-			distance -= remaining
-			unit.anchor = unit.path[0]
-			unit.path.remove_at(0)
-			if unit.anchor == unit.destination:
-				unit.destination = Vector2i(-1, -1)
-
-
+		_travel(unit, movement_speed(player_id) / float(ticks_per_second), player_id == 2 and _hunter_scouting)
 	_step_construction()
 	_step_development()
 	_step_mana_and_effects()
 	_step_gathering()
+	forestry.step(self)
+	if _forest_changed:
+		_rebuild_routes()
+		_forest_changed = false
 	_regenerate_hunter()
 	_step_buildings()
 	_step_hunter()
 	_step_repairs()
+	engineers.step(self)
 	_update_hunter_memory()
 	if tick % 5 == 0:
 		_update_elf_exploration()
 	_check_victory()
 	if winner.is_empty():
+		_step_queued_orders()
 		_step_bots()
+
+
+func _travel(unit: Unit, distance: float, scouting: bool = false, avoid_changes: bool = false) -> void:
+	unit.previous_position = unit.position
+	if unit.health <= 0.0:
+		return
+	var grid: AStarGrid2D = _grids[unit.size]
+	while distance > 0.0 and not unit.path.is_empty():
+		if (scouting or avoid_changes) and unit.position == unit.center(unit.anchor) and grid.is_point_solid(unit.path[0]):
+			if scouting:
+				_record_hunter_collision(unit, unit.path[0])
+			unit.destination = Vector2i(-1, -1)
+			unit.path.clear()
+			break
+		var next := unit.center(unit.path[0])
+		var remaining := unit.position.distance_to(next)
+		unit.position = unit.position.move_toward(next, distance)
+		if remaining > distance:
+			break
+		distance -= remaining
+		unit.anchor = unit.path[0]
+		unit.path.remove_at(0)
+		if unit.anchor == unit.destination:
+			unit.destination = Vector2i(-1, -1)
 
 
 func building_at(cell: Vector2i) -> Dictionary:
@@ -333,10 +423,12 @@ func building_anchor(cell: Vector2i) -> Vector2i:
 	return _occupied.get(cell, cell)
 
 
-func _add_building(anchor: Vector2i, kind: String, owner: int) -> void:
+func _add_building(anchor: Vector2i, kind: String, owner: int, turns: int = 0) -> void:
 	var definition: Dictionary = content["buildings"][kind]
-	var area := _building_area(anchor, kind)
-	buildings[anchor] = {"kind": kind, "owner": owner, "level": 1, "health": float(definition.get("health", 0)), "xp_damage_left": float(definition.get("health", 0))}
+	var orientation := placement_turns(anchor, kind, turns)
+	var area := _building_area(anchor, kind, orientation)
+	buildings[anchor] = {"kind": kind, "owner": owner, "level": 1, "turns": orientation,
+		"health": float(definition.get("health", 0)), "xp_damage_left": float(definition.get("health", 0))}
 	if kind == "tree":
 		buildings[anchor]["wood"] = int(definition["wood"])
 	for z: int in range(area.size.y):
@@ -350,11 +442,14 @@ func _remove_building(anchor: Vector2i) -> void:
 		for x: int in range(area.size.x):
 			_occupied.erase(anchor + Vector2i(x, z))
 	upgrades.erase(anchor)
+	building_orders.erase(anchor)
 	_building_income_remainders.erase(anchor)
+	if buildings[anchor]["kind"] == "mill":
+		forestry.remove_mill(anchor)
 	buildings.erase(anchor)
 
 
-func build_error(player_id: int, action: String, cell: Vector2i) -> String:
+func build_error(player_id: int, action: String, cell: Vector2i, turns: int = 0, planned: bool = false) -> String:
 	if player_id == 2 or not units.has(player_id):
 		return "Строительство доступно эльфу"
 	var builder: Unit = units[player_id]
@@ -365,9 +460,7 @@ func build_error(player_id: int, action: String, cell: Vector2i) -> String:
 		if not building.is_empty() and building.get("owner") == player_id:
 			return ""
 		return "Выбери своё сооружение"
-	if action == "toggle_plug" and building.get("kind") == "plug" and building.get("owner") == player_id:
-		return ""
-	if construction.has(player_id):
+	if not planned and construction.has(player_id):
 		return "Эльф уже строит"
 	var kind := build_kind(action)
 	if kind.is_empty():
@@ -377,11 +470,11 @@ func build_error(player_id: int, action: String, cell: Vector2i) -> String:
 	var definition: Dictionary = content["buildings"][kind]
 	if tech_level(player_id) < int(definition.get("tech", 0)):
 		return "Требуется ратуша уровня %d" % int(definition["tech"])
-	if not _can_pay(player_id, _price(definition)):
+	if not planned and not _can_pay(player_id, _price(definition)):
 		return "Не хватает ресурсов"
 	if kind == "gate":
 		cell = terrain.gate_anchor_at(cell)
-	var area := _building_area(cell, kind)
+	var area := _building_area(cell, kind, placement_turns(cell, kind, turns))
 	for project: Dictionary in construction.values():
 		var reserved: Rect2i = project["area"]
 		if reserved.intersects(area):
@@ -394,16 +487,13 @@ func build_error(player_id: int, action: String, cell: Vector2i) -> String:
 				return "Здесь обрыв"
 			if _occupied.has(Vector2i(x, z)):
 				return "Клетки заняты постройкой"
-	var obstruction := _unit_obstruction(area)
-	if not obstruction.is_empty():
-		return obstruction
-	return ""
+	return "" if planned else _unit_obstruction(area)
 
 
 func build_kind(action: String) -> String:
 	if action.begins_with("build:"):
 		var kind := action.trim_prefix("build:")
-		if kind in ["shop", "tree"] or not content["buildings"].has(kind):
+		if not content["buildings"].has(kind) or not content["buildings"][kind].has("cost") or content["buildings"][kind].get("specialization", false):
 			return ""
 		return kind
 	match action:
@@ -415,40 +505,47 @@ func build_kind(action: String) -> String:
 			return "gate"
 		"build_camp":
 			return "camp"
-		"toggle_plug":
-			return "plug"
 	return ""
 
 
-func _apply_build(player_id: int, action: String, cell: Vector2i) -> bool:
+func _apply_build(player_id: int, action: String, cell: Vector2i, turns: int = 0) -> bool:
 	if build_kind(action) == "gate":
 		cell = terrain.gate_anchor_at(cell)
-	if not build_error(player_id, action, cell).is_empty():
+	if not build_error(player_id, action, cell, turns).is_empty():
 		return false
 	if _occupied.has(cell):
 		_remove_building(building_anchor(cell))
 		_rebuild_routes()
 		return true
 	var kind := build_kind(action)
-	var area := _building_area(cell, kind)
+	var orientation := placement_turns(cell, kind, turns)
+	var area := _building_area(cell, kind, orientation)
 	var unit: Unit = units[player_id]
 	if not _approach_construction(unit, area):
 		return false
 	gathering.erase(player_id)
 	repair_orders.erase(player_id)
-	_teleports.erase(player_id)
 	unit.effects.erase("hide")
 	var cost := _price(content["buildings"][kind])
 	_pay(player_id, cost)
-	construction[player_id] = {"area": area, "kind": kind, "elapsed": 0.0, "cost": cost}
+	construction[player_id] = {"area": area, "kind": kind, "turns": turns, "elapsed": 0.0, "cost": cost}
 	return true
 
 
-func _building_area(cell: Vector2i, kind: String) -> Rect2i:
+func placement_turns(cell: Vector2i, kind: String, turns: int) -> int:
+	if kind == "gate" and terrain.gate_mouths.has(cell):
+		return posmod(turns, 2) * 2 + int(terrain.gate_rotated(cell))
+	return posmod(turns, 4)
+
+
+func _building_area(cell: Vector2i, kind: String, turns: int = -1) -> Rect2i:
+	if turns < 0:
+		var existing: Dictionary = buildings.get(cell, {})
+		turns = int(existing.get("turns", 0)) if existing.get("kind") == kind else placement_turns(cell, kind, 0)
 	var definition: Dictionary = content["buildings"][kind]
 	var width := int(definition["size"])
 	var footprint := Vector2i(width, int(definition.get("depth", width)))
-	if kind == "gate" and terrain.gate_rotated(cell):
+	if turns % 2 != 0:
 		footprint = Vector2i(footprint.y, footprint.x)
 	return Rect2i(cell, footprint)
 
@@ -513,7 +610,7 @@ func _step_construction() -> void:
 		if project["elapsed"] < construction_ticks:
 			continue
 		var kind: String = project["kind"]
-		_add_building(area.position, kind, player_id)
+		_add_building(area.position, kind, player_id, int(project["turns"]))
 		if kind == "gate":
 			buildings[area.position]["open"] = false
 		elif kind == "camp":
@@ -532,6 +629,11 @@ func _unit_obstruction(area: Rect2i) -> String:
 		if unit.position != unit.center(unit.anchor) and not unit.path.is_empty():
 			if area.intersects(Rect2i(unit.path[0], footprint)):
 				return "Юнит входит в эти клетки"
+	for crew: Dictionary in [forestry.workers, engineers.crew]:
+		for worker: Dictionary in crew.values():
+			var unit: Unit = worker["unit"]
+			if area.has_point(unit.anchor) or (not unit.path.is_empty() and unit.position != unit.center(unit.anchor) and area.has_point(unit.path[0])):
+				return "Клетки заняты рабочим"
 	return ""
 
 
@@ -629,31 +731,125 @@ func tech_level(player_id: int) -> int:
 	return 0
 
 
-func upgrade_cost(player_id: int, cell: Vector2i) -> int:
-	var building := building_at(cell)
-	if building.get("owner") != player_id or upgrades.has(building_anchor(cell)):
-		return -1
-	var definition: Dictionary = content["buildings"][building["kind"]]
-	var level := int(building["level"])
-	if level >= int(definition.get("max_level", 6)):
-		return -1
-	if building["kind"] == "wall" and level + 1 > 2 * maxi(1, tech_level(player_id)):
-		return -1
-	if definition.has("upgrade_cost_per_level"):
-		return int(definition["upgrade_cost_per_level"]) * level
-	return int(definition.get("upgrade_cost", -1))
+func best_building_level(player_id: int, kind: String) -> int:
+	var level := 0
+	for building: Dictionary in buildings.values():
+		if building["kind"] == kind and building["owner"] == player_id:
+			level = maxi(level, int(building["level"]))
+	return level
 
 
-func _upgrade_building(player_id: int, cell: Vector2i, action: String) -> bool:
-	var building := building_at(cell)
-	if action == "upgrade_camp" and building.get("kind") != "camp":
+func building_order_info(player: int, cell: Vector2i, action: String, key: String = "") -> Dictionary:
+	return Development.plan(self, player, building_anchor(cell), action, key, true)
+
+
+func _queue_building_order(player: int, cell: Vector2i, command: Dictionary) -> bool:
+	var info := building_order_info(player, cell, command["type"], str(command.get("key", "")))
+	if not info["error"].is_empty() or not _append_order(building_orders, cell, command):
 		return false
-	var cost := upgrade_cost(player_id, cell)
-	if cost < 0 or gold[player_id] < cost:
-		return false
-	gold[player_id] -= cost
-	upgrades[building_anchor(cell)] = {"job": "upgrade", "remaining": float(upgrade_duration())}
+	_start_building_order(cell)
 	return true
+
+
+func _start_building_order(cell: Vector2i) -> void:
+	if upgrades.has(cell):
+		return
+	var orders: Array = building_orders[cell]
+	var command: Dictionary = orders.front()
+	var owner := int(buildings[cell]["owner"])
+	var action: String = command["type"]
+	var key := str(command.get("key", ""))
+	if action == "research" and _research_in_progress(owner, key):
+		return
+	var job := Development.plan(self, owner, cell, action, key)
+	if not job["error"].is_empty() or not _can_pay(owner, job["price"]):
+		return
+	if action == "elf_purchase":
+		if not _base_action(owner, action, cell, key):
+			return
+	else:
+		_pay(owner, job["price"])
+		upgrades[cell] = job
+	orders.pop_front()
+	if orders.is_empty():
+		building_orders.erase(cell)
+
+
+func waiting_order_reason(cell: Vector2i) -> String:
+	if not building_orders.has(cell) or upgrades.has(cell) or not buildings.has(cell):
+		return ""
+	var order: Dictionary = building_orders[cell][0]
+	var owner := int(buildings[cell]["owner"])
+	var action: String = order["type"]
+	var key := str(order.get("key", ""))
+	if action == "research" and _research_in_progress(owner, key):
+		return "Такое исследование уже идёт"
+	var info := Development.plan(self, owner, cell, action, key)
+	if not info["error"].is_empty():
+		return info["error"]
+	if not _can_pay(owner, info["price"]):
+		return "Не хватает ресурсов"
+	return "Подойди к лавке" if action == "elf_purchase" else ""
+
+
+func projected_research_rank(player_id: int, key: String) -> int:
+	var rank := research_rank(player_id, key)
+	for job: Dictionary in upgrades.values():
+		rank += int(job["job"] == "research" and job.get("owner") == player_id and job.get("key") == key)
+	for cell: Vector2i in building_orders:
+		if buildings[cell]["owner"] != player_id:
+			continue
+		for order: Dictionary in building_orders[cell]:
+			rank += int(order["type"] == "research" and order.get("key") == key)
+	return rank
+
+
+func engineer_count(owner: int, include_orders: bool = false) -> int:
+	var count := 0
+	for member: Dictionary in engineers.crew.values():
+		count += int(member["owner"] == owner)
+	if not include_orders:
+		return count
+	for job: Dictionary in upgrades.values():
+		count += int(job["job"] == "hire_engineer" and job.get("owner") == owner)
+	for cell: Vector2i in building_orders:
+		if buildings[cell]["owner"] != owner:
+			continue
+		for order: Dictionary in building_orders[cell]:
+			count += int(order["type"] == "hire_engineer")
+	return count
+
+
+func crew_member(id: int) -> Dictionary:
+	return engineers.crew.get(id, {}) if id < 0 else forestry.workers.get(id, {})
+
+
+func spawn_crew_unit(cell: Vector2i, speed: float, health: float) -> Unit:
+	var area := _building_area(cell, buildings[cell]["kind"])
+	var search := area.grow(1)
+	var grid: AStarGrid2D = _grids[1]
+	for y: int in range(search.position.y, search.end.y):
+		for x: int in range(search.position.x, search.end.x):
+			var tile := Vector2i(x, y)
+			var center := Vector2(tile) + Vector2(0.5, 0.5)
+			if not grid.is_in_boundsv(tile) or grid.is_point_solid(tile) or not _beside_construction(center, area):
+				continue
+			if not _unit_obstruction(Rect2i(tile, Vector2i.ONE)).is_empty():
+				continue
+			var unit := Unit.new()
+			unit.size = 1
+			unit.anchor = tile
+			unit.position = center
+			unit.previous_position = center
+			unit.speed = speed
+			unit.health = health
+			return unit
+	return null
+
+
+func upgrade_cost(player_id: int, cell: Vector2i) -> int:
+	var info := building_order_info(player_id, cell, "upgrade_building")
+	return int(info["price"]["gold"]) if info["error"].is_empty() else -1
 
 
 func upgrade_duration() -> int:
@@ -665,22 +861,72 @@ func _step_development() -> void:
 		var job: Dictionary = upgrades[cell]
 		var building: Dictionary = buildings[cell]
 		var unit: Unit = units[building["owner"]]
-		job["remaining"] -= maxf(1.0, unit.effect("hasten", tick))
+		job["remaining"] = maxf(0.0, float(job["remaining"]) - maxf(1.0, unit.effect("hasten", tick)))
 		if float(job["remaining"]) > 0:
 			continue
-		if job["job"] == "research":
-			research[building["owner"]][job["key"]] = true
-		else:
-			var definition: Dictionary = content["buildings"][building["kind"]]
-			building["level"] += 1
-			var bonus := float(definition.get("upgrade_health", 0.0))
-			building["health"] += bonus
-			building["xp_damage_left"] += bonus
+		var key: String = job["key"]
+		match job["job"]:
+			"research":
+				var owner := int(building["owner"])
+				research[owner][key] = research_rank(owner, key) + 1
+			"specialize":
+				var old_max := building_max_health(building)
+				building["kind"] = key
+				var difference := building_max_health(building) - old_max
+				building["health"] = maxf(1.0, float(building["health"]) + difference)
+				building["xp_damage_left"] = maxf(0.0, float(building["xp_damage_left"]) + difference)
+			"hire_woodcutter":
+				if not forestry.spawn(self, cell):
+					continue
+			"hire_engineer":
+				if not engineers.spawn(self, cell, key):
+					continue
+			"upgrade":
+				var definition: Dictionary = content["buildings"][building["kind"]]
+				building["level"] += 1
+				var bonus := float(definition.get("upgrade_health", 0.0))
+				building["health"] += bonus
+				building["xp_damage_left"] += bonus
 		upgrades.erase(cell)
 
 
+func research_rank(player_id: int, key: String) -> int:
+	return int(research.get(player_id, {}).get(key, 0))
+
+
+func research_price(player_id: int, key: String, rank: int = -1) -> Dictionary:
+	var price := _price(content["research"][key])
+	for level: int in range(research_rank(player_id, key) if rank < 0 else rank):
+		for resource: String in price:
+			if int(price[resource]) > HALF_MAX_PRICE:
+				return {}
+			price[resource] *= 2
+	return price
+
+
 func research_bonus(player_id: int, key: String) -> float:
-	return float(content["research"][key]["power"]) if research.get(player_id, {}).has(key) else 0.0
+	return float(content["research"][key]["power"]) * research_rank(player_id, key)
+
+
+func tower_range(building: Dictionary) -> float:
+	var definition: Dictionary = content["buildings"][building["kind"]]
+	return float(definition["range"]) + research_bonus(int(building["owner"]), "range") + (int(building["level"]) - 1) * 0.25
+
+
+func tower_stats(building: Dictionary) -> Dictionary:
+	var definition: Dictionary = content["buildings"][building["kind"]]
+	var owner := int(building["owner"])
+	var level_bonus := int(building["level"]) - 1
+	var effect := str(definition.get("effect", ""))
+	var power := float(definition.get("effect_power", 0.0)) * (1.0 + level_bonus * 0.2)
+	return {"damage": float(definition["damage"]) * (1.0 + research_bonus(owner, "damage") + level_bonus * 0.16),
+		"range": tower_range(building), "interval": float(definition["shot_interval"]) / (1.0 + research_bonus(owner, "rate")),
+		"effect": effect, "power": minf(0.8, power) if effect == "frost" else power,
+		"duration": float(definition.get("effect_seconds", 0.0)) * (1.0 + level_bonus * 0.15)}
+
+
+func watch_sight(building: Dictionary) -> float:
+	return float(content["buildings"]["watch"]["sight"]) + int(building["level"]) - 1
 
 
 func building_armor(building: Dictionary) -> float:
@@ -728,23 +974,27 @@ func _step_buildings() -> void:
 		var building: Dictionary = buildings[anchor]
 		var definition: Dictionary = content["buildings"][building["kind"]]
 		var owner := int(building["owner"])
-		if definition.has("income") or definition.has("income_per_second"):
+		if tick % ticks_per_second == 0 and (definition.has("income") or definition.has("income_per_second")):
 			var resource: String = definition.get("resource", "gold")
 			_collect_building_income(anchor, building, owner, resource)
 		if not hunt_started() or not definition.has("damage") or int(building.get("next_shot", 0)) > tick:
 			continue
 		var center := hunter_building_point(anchor, building["kind"])
-		var attack_range := float(definition["range"]) + research_bonus(owner, "range")
+		var attack_range := tower_range(building)
 		if hunter.health <= 0.0 or center.distance_squared_to(hunter.position) > attack_range * attack_range or _hunter_hidden_from_elves():
 			continue
-		building["next_shot"] = tick + _ticks(float(definition["shot_interval"]) / (1.0 + research_bonus(owner, "rate")))
-		var damage := float(definition["damage"]) * (1.0 + research_bonus(owner, "damage") + (int(building["level"]) - 1) * 0.16)
-		var effect := str(definition.get("effect", ""))
-		_damage_hunter(damage, effect in ["mana_burn", "burn", "poison"])
+		var stats := tower_stats(building)
+		building["next_shot"] = tick + _ticks(stats["interval"])
+		building["last_shot"] = tick
+		building["shot_target"] = hunter.position
+		var effect: String = stats["effect"]
+		var power: float = stats["power"]
+		var duration: float = stats["duration"]
+		_damage_hunter(stats["damage"], effect in ["mana_burn", "burn", "poison"])
 		if effect == "mana_burn":
-			hunter.mana = maxf(0.0, hunter.mana - float(definition["effect_power"]))
+			hunter.mana = maxf(0.0, hunter.mana - power)
 		elif not effect.is_empty() and not hunter.has_effect("unbroken", tick):
-			hunter.apply_effect(effect, float(definition["effect_power"]), tick + _ticks(float(definition["effect_seconds"])))
+			hunter.apply_effect(effect, minf(0.8, power) if effect == "frost" else power, tick + _ticks(duration))
 		firing_towers.append(anchor)
 
 
@@ -753,19 +1003,30 @@ func income_pop_ticks() -> int:
 
 
 func _collect_building_income(anchor: Vector2i, building: Dictionary, owner: int, resource: String) -> void:
-	var accrued := float(_building_income_remainders.get(anchor, 0.0)) + building_income(building) / ticks_per_second
+	var accrued := float(_building_income_remainders.get(anchor, 0.0)) + building_income(building)
 	var whole := floori(accrued + 0.000001)
 	_building_income_remainders[anchor] = maxf(0.0, accrued - whole)
 	if whole <= 0:
 		return
+	record_income(anchor, owner, resource, whole)
+
+
+func record_income(anchor: Vector2i, owner: int, resource: String, amount: int) -> void:
 	match resource:
 		"wood":
-			wood[owner] += whole
+			wood[owner] += amount
 		"crystals":
-			crystals[owner] += whole
+			crystals[owner] += amount
 		_:
-			gold[owner] += whole
-			gold_income_events.append({"cell": anchor, "tick": tick, "amount": whole})
+			gold[owner] += amount
+	for index: int in range(gold_income_events.size() - 1, -1, -1):
+		var event: Dictionary = gold_income_events[index]
+		if int(event["tick"]) != tick:
+			break
+		if event["cell"] == anchor and event["resource"] == resource:
+			event["amount"] += amount
+			return
+	gold_income_events.append({"cell": anchor, "tick": tick, "amount": amount, "resource": resource})
 
 
 func outpost_center() -> Vector2:
@@ -805,6 +1066,7 @@ func _visit_shop(hunter: Unit, shop: String) -> bool:
 	_hunter_scouting = false
 	hunter_attack.clear()
 	_swing_order.clear()
+	_hunter_shop_order = shop
 	return true
 
 
@@ -863,7 +1125,10 @@ func _move_item(source: int, target: int) -> bool:
 func item_can_sell(slot: int) -> bool:
 	if not inventory_slot_valid(slot) or hunter_inventory[slot].is_empty():
 		return false
-	return shop_in_range(content["items"][hunter_inventory[slot]]["shop"])
+	for shop: String in hunter_outpost["shops"]:
+		if shop_in_range(shop):
+			return true
+	return false
 
 
 func _sell_item(hunter: Unit, slot: int) -> bool:
@@ -928,10 +1193,13 @@ func _order_hunter_attack(command: Dictionary) -> bool:
 	var order: Dictionary
 	var cell: Variant = command.get("cell")
 	var target_id: Variant = command.get("target_player")
+	var worker: Variant = command.get("target_worker")
 	if cell is Vector2i:
 		order = {"cell": building_anchor(cell)}
 	elif target_id is int and target_id != 2 and units.has(target_id):
 		order = {"target_player": target_id}
+	elif worker is int and not crew_member(worker).is_empty():
+		order = {"target_worker": worker}
 	else:
 		return false
 	var area := _attack_area(order)
@@ -951,7 +1219,13 @@ func _attack_area(order: Dictionary) -> Rect2:
 		if not buildings.has(cell) or buildings[cell]["kind"] in ["tree", "shop"]:
 			return Rect2()
 		return Rect2(_building_area(cell, buildings[cell]["kind"]))
-	var unit: Unit = units[order["target_player"]]
+	var unit: Unit
+	if order.has("target_worker"):
+		unit = crew_member(order["target_worker"]).get("unit")
+	else:
+		unit = units[order["target_player"]]
+	if unit == null:
+		return Rect2()
 	var half := Vector2.ONE * (float(unit.size) * 0.5)
 	return Rect2(unit.position - half, half * 2.0) if unit.health > 0.0 else Rect2()
 
@@ -1008,8 +1282,8 @@ func _step_hunter() -> void:
 		return
 	var reach := float(hunter.definition["attack_range"])
 	if _distance_to_area(hunter.position, area) > reach * reach or not _can_strike_height(hunter.position, area):
-		if hunter.path.is_empty():
-			_approach_target(hunter, area, reach)
+		if hunter.path.is_empty() and not _approach_target(hunter, area, reach):
+			hunter_attack.clear()
 		return
 	if not hunter.path.is_empty():
 		hunter.path.resize(1 if hunter.position != hunter.center(hunter.anchor) else 0)
@@ -1037,6 +1311,9 @@ func _resolve_hunter_hit() -> void:
 	if _combat_random.randf() < _inventory_bonus("critical"):
 		damage *= 1.65
 	hunter_hit = hunter_attack.duplicate()
+	if hunter_attack.has("target_worker"):
+		_hit_crew_member(int(hunter_attack["target_worker"]), damage)
+		return
 	if hunter_attack.has("target_player"):
 		_hit_elf(int(hunter_attack["target_player"]), damage)
 		if float(units[hunter_attack["target_player"]].health) <= 0.0:
@@ -1053,6 +1330,19 @@ func _resolve_hunter_hit() -> void:
 	if not buildings.has(anchor):
 		hunter_attack.clear()
 		hunter_hit.clear()
+
+
+func _hit_crew_member(id: int, damage: float) -> void:
+	var worker: Unit = crew_member(id)["unit"]
+	var dealt := minf(worker.health, damage)
+	worker.health -= dealt
+	_reward_damage_gold(dealt)
+	if worker.health <= 0.0:
+		if id < 0:
+			engineers.crew.erase(id)
+		else:
+			forestry.remove_worker(id)
+		hunter_attack.clear()
 
 
 func _reward_damage_gold(dealt: float) -> void:
@@ -1122,12 +1412,16 @@ func _step_bots() -> void:
 			continue
 		if not _camp_exists(player_id):
 			continue
+		var mill := camp + Vector2i(2, 3)
 		if not bot.get("mill", false):
-			bot["mill"] = apply_command(player_id, {"type": "build_structure", "kind": "mill", "cell": camp + Vector2i(2, 3)})
-		elif not bool(bot["tower_ordered"]):
+			bot["mill"] = apply_command(player_id, {"type": "build_structure", "kind": "mill", "cell": mill})
+			continue
+		if forestry.staff(mill) == 0 and not upgrades.has(mill) and not building_orders.has(mill):
+			apply_command(player_id, {"type": "hire_woodcutter", "cell": mill})
+		if not bool(bot["tower_ordered"]):
 			var tower := camp + Vector2i(4, 4)
 			bot["tower_ordered"] = apply_command(player_id, {"type": "build_tower", "cell": tower})
-		else:
+		elif not upgrades.has(camp) and not building_orders.has(camp) and gold[player_id] >= upgrade_cost(player_id, camp):
 			apply_command(player_id, {"type": "upgrade_camp", "cell": camp})
 
 
@@ -1205,7 +1499,6 @@ func _order_gather(player_id: int, cell: Vector2i) -> bool:
 		return false
 	_cancel_construction(player_id)
 	repair_orders.erase(player_id)
-	_teleports.erase(player_id)
 	gathering[player_id] = {"tree": anchor, "remainder": 0}
 	return true
 
@@ -1232,12 +1525,9 @@ func _step_gathering() -> void:
 		var accumulated := int(job["remainder"]) + rate
 		var amount := mini(int(tree["wood"]), floori(float(accumulated) / ticks_per_second))
 		job["remainder"] = accumulated % ticks_per_second
-		wood[player_id] += amount
-		tree["wood"] -= amount
-		if tree["wood"] == 0:
-			_remove_building(cell)
+		wood[player_id] += forestry.take_wood(self, cell, amount)
+		if not buildings.has(cell):
 			gathering.erase(player_id)
-			_rebuild_routes()
 
 
 func _update_hunter_memory() -> void:
@@ -1303,7 +1593,6 @@ func _step_mana_and_effects() -> void:
 	for id: int in units:
 		var unit: Unit = units[id]
 		if unit.health <= 0.0:
-			_teleports.erase(id)
 			continue
 		var rate := float(content["hero"]["mana_per_second"])
 		if id == 2:
@@ -1315,21 +1604,34 @@ func _step_mana_and_effects() -> void:
 		var periodic := hunter.effect("burn", tick) + hunter.effect("poison", tick)
 		if periodic > 0.0:
 			_damage_hunter(periodic / ticks_per_second, true)
-	for player_id: int in _teleports.keys():
-		var channel: Dictionary = _teleports[player_id]
-		if tick < int(channel["finish"]):
-			continue
-		_teleports.erase(player_id)
-		var anchor: Vector2i = channel["cell"]
-		var building: Dictionary = buildings.get(anchor, {})
-		var unit: Unit = units[player_id]
-		if not building.is_empty() and int(building["owner"]) > 0 and int(building["owner"]) != 2 and unit.health > 0.0:
-			_teleport_beside(unit, _building_area(anchor, building["kind"]))
 	for key: Variant in alerts.keys():
 		if int(alerts[key]["until"]) <= tick:
 			alerts.erase(key)
 	while not ability_effects.is_empty() and int(ability_effects[0]["until"]) <= tick:
 		ability_effects.pop_front()
+
+
+func _blink(unit: Unit, target: Vector2, reach: float) -> bool:
+	var grid: AStarGrid2D = _grids[unit.size]
+	var origin := unit.position
+	var end := origin + (target - origin).limit_length(reach)
+	var samples := maxi(1, ceili(end.distance_to(origin) * 4.0))
+	for i: int in range(samples):
+		var point := end.lerp(origin, float(i) / samples)
+		var cell := Vector2i(floori(point.x), floori(point.y))
+		if not grid.is_in_boundsv(cell) or grid.is_point_solid(cell):
+			continue
+		var landing := unit.center(cell)
+		if cell == unit.anchor or origin.distance_squared_to(landing) > reach * reach:
+			continue
+		if not _unit_obstruction(Rect2i(cell, Vector2i.ONE)).is_empty():
+			continue
+		_stop_unit(unit)
+		unit.anchor = cell
+		unit.position = landing
+		unit.previous_position = landing
+		return true
+	return false
 
 
 func _teleport_beside(unit: Unit, area: Rect2i) -> bool:
@@ -1414,6 +1716,13 @@ func _craft(hunter: Unit, item: String) -> bool:
 	return true
 
 
+func _research_in_progress(player_id: int, key: String) -> bool:
+	for job: Dictionary in upgrades.values():
+		if job.get("key") == key and job.get("owner") == player_id:
+			return true
+	return false
+
+
 func _base_action(player_id: int, action: String, cell: Vector2i, key: String) -> bool:
 	var building := building_at(cell)
 	var anchor := building_anchor(cell)
@@ -1428,21 +1737,6 @@ func _base_action(player_id: int, action: String, cell: Vector2i, key: String) -
 			gathering.erase(player_id)
 			unit.effects.erase("hide")
 			repair_orders[player_id] = anchor
-			return true
-		"research":
-			if building["kind"] != "research" or building["owner"] != player_id or upgrades.has(anchor) or research[player_id].has(key):
-				return false
-			var definition: Dictionary = content["research"].get(key, {})
-			if definition.is_empty():
-				return false
-			for job: Dictionary in upgrades.values():
-				if job.get("key") == key and job.get("owner") == player_id:
-					return false
-			var cost := _price(definition)
-			if not _can_pay(player_id, cost):
-				return false
-			_pay(player_id, cost)
-			upgrades[anchor] = {"job": "research", "key": key, "owner": player_id, "remaining": float(upgrade_duration())}
 			return true
 		"elf_purchase":
 			if building["kind"] != "elf_shop" or building["owner"] != player_id:
@@ -1468,7 +1762,7 @@ func _base_action(player_id: int, action: String, cell: Vector2i, key: String) -
 	return false
 
 
-func _repair_once(anchor: Vector2i, player_id: int) -> bool:
+func _repair_once(anchor: Vector2i, player_id: int, base_amount: float = 0.0, by_elf: bool = true) -> bool:
 	var building: Dictionary = buildings.get(anchor, {})
 	var cost := int(content["simulation"]["repair_gold"])
 	if building.is_empty() or gold[player_id] < cost:
@@ -1477,11 +1771,14 @@ func _repair_once(anchor: Vector2i, player_id: int) -> bool:
 	if float(building["health"]) >= cap:
 		return false
 	var unit: Unit = units[player_id]
-	var bonus := research_bonus(player_id, "repair") + unit.effect("tools", tick)
-	var amount := float(content["simulation"]["repair_amount"]) * (1.0 + bonus)
+	var bonus := research_bonus(player_id, "repair")
+	if by_elf:
+		bonus += unit.effect("tools", tick)
+	var amount := (base_amount if base_amount > 0.0 else float(content["simulation"]["repair_amount"])) * (1.0 + bonus)
 	building["health"] = minf(cap, float(building["health"]) + amount)
 	gold[player_id] -= cost
-	gate_repairs[anchor] = player_id
+	if by_elf:
+		gate_repairs[anchor] = player_id
 	return true
 
 
@@ -1497,8 +1794,14 @@ func _step_repairs() -> void:
 		if building.is_empty() or unit.health <= 0.0 or float(building["health"]) >= building_max_health(building):
 			repair_orders.erase(player_id)
 			continue
-		if unit.path.is_empty() and _beside_construction(unit.position, _building_area(anchor, building["kind"])):
-			_repair_once(anchor, player_id)
+		if not unit.path.is_empty():
+			continue
+		var area := _building_area(anchor, building["kind"])
+		if not _beside_construction(unit.position, area):
+			if not _approach_construction(unit, area):
+				repair_orders.erase(player_id)
+		elif not _repair_once(anchor, player_id) and unit_orders.has(player_id):
+			repair_orders.erase(player_id)
 	for anchor: Vector2i in buildings:
 		var building: Dictionary = buildings[anchor]
 		match building["kind"]:
@@ -1513,17 +1816,7 @@ func _step_repairs() -> void:
 						if _distance_to_area(unit.position, area) <= reach * reach and _can_strike_height(unit.position, area):
 							if _repair_once(anchor, player_id):
 								break
-			"repair":
-				var owner := int(building["owner"])
-				var center := hunter_building_point(anchor, "repair")
-				var reach := float(content["buildings"]["repair"]["repair_radius"])
-				for damaged: Vector2i in buildings:
-					if damaged == anchor or gate_repairs.has(damaged):
-						continue
-					var target: Dictionary = buildings[damaged]
-					if int(target["owner"]) > 0 and int(target["owner"]) != 2:
-						if center.distance_to(hunter_building_point(damaged, target["kind"])) <= reach and _repair_once(damaged, owner):
-							break
+
 
 
 func elf_can_see(point: Vector2) -> bool:
@@ -1541,7 +1834,9 @@ func elf_can_see(point: Vector2) -> bool:
 		var definition: Dictionary = content["buildings"][building["kind"]]
 		var reach := float(definition.get("sight", content["simulation"]["building_sight"]))
 		if definition.has("damage"):
-			reach = maxf(reach, float(definition["range"]) + research_bonus(owner, "range"))
+			reach = maxf(reach, tower_range(building))
+		elif building["kind"] == "watch":
+			reach = watch_sight(building)
 		if point.distance_to(hunter_building_point(anchor, building["kind"])) <= reach:
 			return true
 	return false
@@ -1554,7 +1849,7 @@ func _hunter_hidden_from_elves() -> bool:
 	for anchor: Vector2i in buildings:
 		if buildings[anchor]["kind"] == "watch":
 			var distance := hunter_building_point(anchor, "watch").distance_to(hunter.position)
-			if distance <= float(content["buildings"]["watch"]["sight"]):
+			if distance <= watch_sight(buildings[anchor]):
 				return false
 	return true
 
@@ -1622,17 +1917,18 @@ func _cast(player_id: int, key: String, command: Dictionary) -> bool:
 	var power := float(definition.get("power", 0)) * (1.0 + (rank - 1) * 0.25)
 	var effect_seconds := float(definition.get("duration", 0))
 	var duration := _ticks(effect_seconds * (1.0 + (rank - 1) * 0.10))
-	if key == "teleport":
-		duration = _ticks(effect_seconds / (1.0 + (rank - 1) * 0.18))
 	var reach := float(definition.get("range", 0))
 	var point := unit.position
 	match key:
 		"strike":
 			var enemy: Dictionary = {}
 			var target: Variant = command.get("target_player")
+			var woodcutter: Variant = command.get("target_worker")
 			var cell: Variant = command.get("cell")
 			if target is int and target != 2 and units.has(target):
 				enemy["target_player"] = target
+			elif woodcutter is int and not crew_member(woodcutter).is_empty():
+				enemy["target_worker"] = woodcutter
 			elif cell is Vector2i and not building_at(cell).is_empty():
 				enemy["cell"] = building_anchor(cell)
 			else:
@@ -1644,6 +1940,8 @@ func _cast(player_id: int, key: String, command: Dictionary) -> bool:
 			unit.effects.erase("shadow")
 			if enemy.has("target_player"):
 				_hit_elf(target, power)
+			elif enemy.has("target_worker"):
+				_hit_crew_member(woodcutter, power)
 			else:
 				_hit_structure(enemy["cell"], power)
 		"roar", "quake":
@@ -1675,7 +1973,17 @@ func _cast(player_id: int, key: String, command: Dictionary) -> bool:
 			hunter_attack.clear()
 			_swing_order.clear()
 			unit.apply_effect(key, power, tick + duration)
-		"teleport", "shield", "emergency":
+		"teleport":
+			var target: Variant = command.get("target")
+			if not target is Vector2 or not target.is_finite():
+				return false
+			if not _blink(unit, target, reach + (rank - 1) * 2.0):
+				return false
+			_cancel_construction(player_id)
+			gathering.erase(player_id)
+			repair_orders.erase(player_id)
+			point = unit.position
+		"shield", "emergency":
 			var target: Variant = command.get("target_player")
 			var raw: Variant = command.get("cell")
 			if key == "shield" and target is int and target != 2 and units.has(target):
@@ -1692,16 +2000,7 @@ func _cast(player_id: int, key: String, command: Dictionary) -> bool:
 				if building.is_empty() or int(building["owner"]) <= 0 or int(building["owner"]) == 2:
 					return false
 				point = hunter_building_point(anchor, building["kind"])
-				if key == "teleport":
-					_cancel_construction(player_id)
-					gathering.erase(player_id)
-					repair_orders.erase(player_id)
-					_stop_unit(unit)
-					unit.position = unit.center(unit.anchor)
-					unit.previous_position = unit.position
-					_teleports[player_id] = {"cell": anchor, "finish": tick + duration}
-					point = unit.position
-				elif key == "shield":
+				if key == "shield":
 					building["shield_until"] = tick + duration
 					building["shield_power"] = power
 				elif _distance_to_area(unit.position, Rect2(_building_area(anchor, building["kind"]))) <= reach * reach:

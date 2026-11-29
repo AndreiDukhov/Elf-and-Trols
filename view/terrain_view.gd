@@ -1,38 +1,53 @@
 extends MeshInstance3D
 
 const Terrain = preload("res://simulation/terrain.gd")
+const ForestModels = preload("res://view/forest_models.gd")
 const TERRAIN_SHADER := preload("res://view/terrain_surface.gdshader")
 
 var terrain: Terrain
 var fog_layers: Dictionary = {}
 var _vertices: Dictionary = {}
+var _biome: String
+var _map_material: ShaderMaterial
+const BIOMES := ["woodland", "moor", "alpine"]
 
 
-func configure(map_terrain: Terrain, size: int, outpost: Vector2) -> void:
+func configure(map_terrain: Terrain, size: int, outpost: Vector2, biome: String = "woodland") -> void:
 	terrain = map_terrain
-	var surface := ImmediateMesh.new()
-	var material := ShaderMaterial.new()
-	material.shader = TERRAIN_SHADER
-	material.set_shader_parameter("board_size", float(size))
-	material.set_shader_parameter("trail_mask", _trail_texture(size, Vector2i(outpost)))
+	_biome = biome
+	_map_material = ShaderMaterial.new()
+	_map_material.shader = TERRAIN_SHADER
+	_map_material.set_shader_parameter("board_size", float(size))
+	_map_material.set_shader_parameter("trail_mask", _trail_texture(size, Vector2i(outpost)))
+	_map_material.set_shader_parameter("biome", maxi(0, BIOMES.find(biome)))
 	var regions: Dictionary = {}
-	var plateau_palette: Array[Color] = [Color("#728955"), Color("#81925b"), Color("#8b9661")]
-	surface.surface_begin(Mesh.PRIMITIVE_TRIANGLES, material)
-	for z: int in range(size):
-		for x: int in range(size):
+	const MESH_CHUNK := 32
+	for top: int in range(0, size, MESH_CHUNK):
+		for left: int in range(0, size, MESH_CHUNK):
+			var area := Rect2i(left, top, mini(MESH_CHUNK, size - left), mini(MESH_CHUNK, size - top))
+			_add_ground_chunk(area, regions)
+	_add_fog_layers(regions)
+	_vertices.clear()
+	_add_ground_cover(size, outpost)
+	_add_map_surroundings(size)
+
+
+func _add_ground_chunk(area: Rect2i, regions: Dictionary) -> void:
+	var surface := ImmediateMesh.new()
+	surface.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _map_material)
+	for z: int in range(area.position.y, area.end.y):
+		for x: int in range(area.position.x, area.end.x):
 			var cell := Vector2i(x, z)
 			var center := Vector2(cell) + Vector2(0.5, 0.5)
 			var region := terrain.region_at(center)
 			var cliff := terrain.cliffs.has(cell)
 			var ramp := _is_ramp(region)
 			var curved := cliff or ramp or _is_ramp(terrain.region_at(center + Vector2.UP)) or _is_ramp(terrain.region_at(center + Vector2.DOWN)) or _is_ramp(terrain.region_at(center + Vector2.LEFT)) or _is_ramp(terrain.region_at(center + Vector2.RIGHT))
-			var color := Color("#52634e")
-			if cliff:
-				color = Color("#807562")
-			elif ramp:
-				color = Color("#a08d67")
+			var color := Color(0.68 + 0.26 * sin(center.x * 0.12 + center.y * 0.18), 0.74, 0.63)
+			if ramp:
+				color = Color(0.64, 0.74, 0.63)
 			elif region >= 0:
-				color = plateau_palette[(region >> 1) % plateau_palette.size()]
+				color.r += 0.12
 			var steps := 2 if curved else 1
 			_add_cell(surface, Vector2(cell), steps, color)
 			if region >= 0:
@@ -40,11 +55,9 @@ func configure(map_terrain: Terrain, size: int, outpost: Vector2) -> void:
 					regions[region] = []
 				regions[region].append(Vector3i(x, z, steps))
 	surface.surface_end()
-	mesh = surface
-	_add_fog_layers(regions)
-	_vertices.clear()
-	_add_ground_cover(size, outpost)
-	_add_map_surroundings(size)
+	var chunk := MeshInstance3D.new()
+	chunk.mesh = surface
+	add_child(chunk)
 
 
 func point(position_2d: Vector2) -> Vector3:
@@ -90,7 +103,7 @@ func ray_point(camera: Camera3D, screen: Vector2) -> Variant:
 	var floor_hit: Variant = Plane(Vector3.UP, 0.0).intersects_ray(origin, direction)
 	if not floor_hit is Vector3:
 		return null
-	var ceiling_hit: Variant = Plane(Vector3.UP, terrain.height).intersects_ray(origin, direction)
+	var ceiling_hit: Variant = Plane(Vector3.UP, terrain.height + 0.3).intersects_ray(origin, direction)
 	if not ceiling_hit is Vector3:
 		return floor_hit
 	var ceiling: Vector3 = ceiling_hit
@@ -128,8 +141,8 @@ func _add_ground_cover(size: int, outpost: Vector2) -> void:
 			if terrain.cliffs.has(cell) and variation < 32:
 				var rock_size := 0.25 + float(variation) * 0.025
 				var basis := Basis(Vector3.UP, variation * 0.4).scaled(Vector3(rock_size * 1.25, rock_size * 0.58, rock_size))
-				stones.append(Transform3D(basis, ground + Vector3.UP * 0.08))
-			elif (ground.y == terrain.height and variation < 23) or (ground.y == 0.0 and variation < 8):
+				stones.append(Transform3D(basis, ground + Vector3.UP * 0.06))
+			elif ground.y > terrain.height * 0.83 and variation < 24 or ground.y < 0.27 and variation < 19:
 				var basis := Basis(Vector3.UP, variation * 0.6).scaled(Vector3(0.24, 0.31 + variation * 0.012, 0.24))
 				grass.append(Transform3D(basis, ground + Vector3.UP * basis.get_scale().y * 0.44))
 				if variation % 4 == 0:
@@ -138,48 +151,63 @@ func _add_ground_cover(size: int, outpost: Vector2) -> void:
 	rock.radial_segments = 6
 	rock.rings = 2
 	_detail_instances(rock, stones, Color("#7e8475"))
-	_detail_instances(_grass_mesh(), grass, Color("#728b46"))
+	var grass_color := Color("#637e35") if _biome == "woodland" else Color("#92834c")
+	if _biome == "alpine":
+		grass_color = Color("#7d8264")
+	_detail_instances(_grass_mesh(), grass, grass_color)
 	var flower := SphereMesh.new()
 	flower.radial_segments = 5
 	flower.rings = 1
-	_detail_instances(flower, flowers, Color("#d6ad63"))
+	_detail_instances(flower, flowers, Color("#a07aa0") if _biome == "moor" else Color("#d0b876"))
 
 
 func _add_map_surroundings(size: int) -> void:
-	var outer := PlaneMesh.new()
-	outer.size = Vector2.ONE * (size + 130.0)
+	var landscape := ImmediateMesh.new()
+	landscape.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _map_material)
+	var bounds := Rect2i(-64, -64, size + 128, size + 128)
+	for z: int in range(bounds.position.y, bounds.end.y, 4):
+		for x: int in range(bounds.position.x, bounds.end.x, 4):
+			var cell := Vector2(x, z)
+			if x >= 0 and z >= 0 and x < size and z < size:
+				continue
+			var a := _outside_point(cell, size)
+			var b := _outside_point(cell + Vector2(4, 0), size)
+			var c := _outside_point(cell + Vector2(0, 4), size)
+			var d := _outside_point(cell + Vector2(4, 4), size)
+			_triangle(landscape, a, b, c, Color(0.72, 0.71, 0.65))
+			_triangle(landscape, b, d, c, Color(0.72, 0.71, 0.65))
+	landscape.surface_end()
 	var surround := MeshInstance3D.new()
-	var soil := StandardMaterial3D.new()
-	soil.albedo_color = Color("#3c5145")
-	soil.roughness = 1.0
-	surround.mesh = outer
-	surround.material_override = soil
-	surround.position = Vector3(size * 0.5, -0.09, size * 0.5)
+	surround.mesh = landscape
 	surround.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(surround)
 
-	var trunks: Array[Transform3D] = []
-	var crowns: Array[Transform3D] = []
-	for index: int in range(-6, size + 6, 3):
-		var spread := float(posmod(index * 19, 9)) * 0.33
-		var position_xz := float(index) + spread
-		var inset := 2.8 + float(posmod(index * 11, 13)) * 0.29
-		var height := 2.65 + float(posmod(index * 7, 11)) * 0.15
-		for position: Vector2 in [
-			Vector2(-inset, position_xz), Vector2(size + inset, position_xz),
-			Vector2(position_xz, -inset), Vector2(position_xz, size + inset)
-		]:
-			var base := Vector3(position.x, 0, position.y)
-			var yaw := Basis(Vector3.UP, spread)
-			trunks.append(Transform3D(yaw.scaled(Vector3(0.23, height * 0.53, 0.23)), base + Vector3.UP * height * 0.24))
-			crowns.append(Transform3D(yaw.scaled(Vector3(1.55, height * 0.74, 1.55)), base + Vector3.UP * height * 0.66))
-			crowns.append(Transform3D(yaw.scaled(Vector3(1.06, height * 0.57, 1.06)), base + Vector3.UP * height * 0.91))
-	var trunk := BoxMesh.new()
-	_detail_instances(trunk, trunks, Color("#665442"))
-	var canopy := CylinderMesh.new()
-	canopy.top_radius = 0.0
-	canopy.radial_segments = 7
-	_detail_instances(canopy, crowns, Color("#3a6150"))
+	var groves: Dictionary = {}
+	var random := RandomNumberGenerator.new()
+	random.seed = size * 1331
+	for z: int in range(-36, size + 36, 4):
+		for x: int in range(-36, size + 36, 4):
+			var site := Vector2(x, z) + Vector2(random.randf_range(-1.4, 1.4), random.randf_range(-1.4, 1.4))
+			var outside := site.distance_to(site.clamp(Vector2.ZERO, Vector2.ONE * size))
+			if outside < 2.4 or outside > 32 or random.randf() > 0.40 + sin(site.x * 0.12 + site.y * 0.09) * 0.31:
+				continue
+			var base := _outside_point(site, size)
+			var scale := random.randf_range(0.68, 1.47)
+			var yaw := Basis(Vector3.UP, random.randf() * TAU).scaled(Vector3.ONE * scale)
+			var section := Vector2i(floori(site.x / 32.0), floori(site.y / 32.0))
+			var grove: Array = groves.get_or_add(section, [])
+			grove.append(Transform3D(yaw, base))
+	for section: Vector2i in groves:
+		ForestModels.add_grove(self, groves[section], _biome, posmod(section.x * 13 + section.y * 7, 8))
+
+
+func _outside_point(plane: Vector2, size: int) -> Vector3:
+	var distance := plane.distance_to(plane.clamp(Vector2.ZERO, Vector2.ONE * size))
+	var relief := sin(plane.x * 0.073 + plane.y * 0.034) * cos(plane.y * 0.081 - plane.x * 0.023)
+	var rise := smoothstep(1.0, 32.0, distance) * (3.5 + relief * 3.0)
+	if _biome == "alpine":
+		rise *= 2.8
+	return Vector3(plane.x, terrain.elevation(plane) - 0.08 + rise, plane.y)
 
 
 func _detail_instances(detail: Mesh, transforms: Array[Transform3D], color: Color) -> void:

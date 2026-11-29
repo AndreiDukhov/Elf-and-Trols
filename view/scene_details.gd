@@ -11,46 +11,144 @@ static func make_unit(parent: Node3D, height: float, team: Color, hunter: bool) 
 	var rig := Node3D.new()
 	parent.add_child(rig)
 	rig.scale = Vector3.ONE * height
-	var width := 0.56 if hunter else 0.38
-	var skin := Color("#a8916c") if hunter else Color("#ccb28b")
-	var stride: Array[Node3D] = []
+	rig.rotation.y = PI
+	var torso := Node3D.new()
+	torso.position.y = 0.43
+	rig.add_child(torso)
+	var width := 0.61 if hunter else 0.37
+	var skin := Color("#a79866") if hunter else Color("#d8b293")
+	var leather := Color("#564138") if hunter else Color("#3b514c")
+	var cloth := team.darkened(0.34)
+	var legs: Array[Node3D] = []
+	var knees: Array[Node3D] = []
+	var arms: Array[Node3D] = []
+	var elbows: Array[Node3D] = []
 	for side: float in [-1.0, 1.0]:
 		var leg := Node3D.new()
-		leg.position = Vector3(side * width * 0.24, 0.37, 0)
+		leg.position = Vector3(side * width * 0.24, 0.38, 0)
 		rig.add_child(leg)
-		_box(leg, Vector3(0, -0.16, -0.035), Vector3(width * 0.32, 0.38, width * 0.52), METAL)
-		stride.append(leg)
+		legs.append(leg)
+		_ellipsoid(leg, Vector3(0, -0.09, 0), Vector3(width * 0.32, 0.25, width * 0.36), leather)
+		var knee := Node3D.new()
+		knee.position.y = -0.17
+		leg.add_child(knee)
+		knees.append(knee)
+		_frustum(knee, Vector3(0, -0.085, 0), width * 0.12, width * 0.16, 0.16, METAL)
+		_ellipsoid(knee, Vector3(0, -0.155, -0.05), Vector3(width * 0.34, 0.1, 0.22 if hunter else 0.16), leather.darkened(0.24))
 		var arm := Node3D.new()
-		arm.position = Vector3(side * width * 0.59, 0.69, 0)
-		rig.add_child(arm)
-		_box(arm, Vector3(0, -0.13, 0), Vector3(width * 0.25, 0.31, width * 0.37), skin)
-		_box(arm, Vector3.ZERO, Vector3(width * 0.32, 0.12, width * 0.48), team.darkened(0.27))
-		stride.append(arm)
-	_box(rig, Vector3(0, 0.55, 0), Vector3(width, 0.42, width * 0.66), team.darkened(0.28))
-	_box(rig, Vector3(0, 0.42, 0), Vector3(width * 1.02, 0.065, width * 0.74), TIMBER)
-	_box(rig, Vector3(0, 0.83, 0), Vector3(width * 0.64, 0.24, width * 0.68), skin)
-	_box(rig, Vector3(0, 0.93, 0.035), Vector3(width * 0.74, 0.11, width * 0.85), METAL)
-	_box(rig, Vector3(0, 0.98, 0.025), Vector3(width * 0.28, 0.038, width * 0.67), team.darkened(0.18))
-	_box(rig, Vector3(0, 0.42, -width * 0.385), Vector3(width * 0.18, 0.055, 0.024), COPPER)
-	_box(rig, Vector3(0, 0.59, width * 0.34), Vector3(width * 0.58, 0.28, 0.035), team)
-	rig.set_meta("stride", stride)
+		arm.position = Vector3(side * width * 0.49, 0.26, -0.016)
+		torso.add_child(arm)
+		arms.append(arm)
+		_ellipsoid(arm, Vector3(0, -0.03, 0), Vector3(width * 0.43, 0.16, width * 0.51), TRIM if side > 0 else cloth)
+		_ellipsoid(arm, Vector3(0, -0.116, 0), Vector3(width * 0.29, 0.2, width * 0.32), skin if hunter else cloth)
+		var elbow := Node3D.new()
+		elbow.position.y = -0.166
+		arm.add_child(elbow)
+		elbows.append(elbow)
+		_frustum(elbow, Vector3(0, -0.07, 0), width * 0.12, width * 0.14, 0.145, leather)
+		_ellipsoid(elbow, Vector3(0, -0.143, -0.018), Vector3(width * 0.31, 0.098, width * 0.31), skin)
+	var chest := _ellipsoid(torso, Vector3(0, 0.14, 0.025), Vector3(width, 0.34, width * 0.64), cloth)
+	chest.rotation.x = 0.13 if hunter else 0.04
+	_frustum(torso, Vector3(0, -0.03, 0), width * 0.45, width * 0.56, 0.18, cloth)
+	_ellipsoid(torso, Vector3(0, 0.003, 0), Vector3(width * 1.03, 0.08, width * 0.76), leather)
+	_box(torso, Vector3(0, 0.002, -width * 0.37), Vector3(width * 0.22, 0.066, 0.025), COPPER)
+	var strap := _box(torso, Vector3(0.005, 0.145, -width * 0.283), Vector3(0.055, 0.31, 0.025), leather.darkened(0.25))
+	strap.rotation.z = -0.55
+	var head := Node3D.new()
+	head.position = Vector3(0, 0.395 if hunter else 0.408, -0.069 if hunter else -0.014)
+	torso.add_child(head)
+	_ellipsoid(head, Vector3.ZERO, Vector3(width * 0.59, 0.258, width * 0.62), skin)
+	if hunter:
+		_ellipsoid(head, Vector3(0, -0.071, -0.081), Vector3(0.278, 0.12, 0.204), skin.darkened(0.11))
+		_ellipsoid(head, Vector3(0, 0.084, 0.026), Vector3(0.31, 0.15, 0.311), leather.darkened(0.25))
+		_box(head, Vector3(0, -0.022, -0.18), Vector3(0.072, 0.075, 0.07), skin.lightened(0.13))
+		for side: float in [-1.0, 1.0]:
+			var tusk := _frustum(head, Vector3(side * 0.098, -0.039, -0.163), 0.003, 0.029, 0.124, Color("#efdeaf"))
+			tusk.rotation.z = -side * 0.19
+			_box(head, Vector3(side * 0.068, 0.035, -0.156), Vector3(0.033, 0.022, 0.027), Color("#ffcb77"))
+		var weapon := elbows[1]
+		_frustum(weapon, Vector3(0, -0.16, -0.19), 0.026, 0.037, 0.42, leather).rotation.x = PI * 0.5
+		_frustum(weapon, Vector3(0, -0.16, -0.39), 0.088, 0.059, 0.24, METAL).rotation.x = PI * 0.5
+		for z: float in [-0.48, -0.36]:
+			_frustum(weapon, Vector3(0, -0.16, z), 0.092, 0.092, 0.026, TRIM).rotation.x = PI * 0.5
+	else:
+		_ellipsoid(head, Vector3(0, 0.061, 0.037), Vector3(width * 0.84, 0.23, 0.28), team.darkened(0.40))
+		_frustum(head, Vector3(0, 0.143, 0.072), 0.018, 0.107, 0.11, cloth).rotation.x = 0.57
+		for side: float in [-1.0, 1.0]:
+			var ear := _ellipsoid(head, Vector3(side * 0.109, 0.018, -0.025), Vector3(0.14, 0.056, 0.053), skin)
+			ear.rotation.z = side * 0.53
+			_box(head, Vector3(side * 0.051, 0.014, -0.105), Vector3(0.026, 0.019, 0.021), METAL)
+		var cape := _frustum(torso, Vector3(0, 0.07, 0.131), 0.124, 0.155, 0.29, team)
+		cape.scale = Vector3(1.3, 1, 0.24)
+		cape.rotation.x = -0.13
+		_frustum(elbows[1], Vector3(0, -0.14, -0.135), 0.015, 0.017, 0.27, TIMBER).rotation.x = PI * 0.5
+		_box(elbows[1], Vector3(0, -0.143, -0.238), Vector3(0.111, 0.108, 0.063), TRIM)
+	rig.set_meta("legs", legs)
+	rig.set_meta("knees", knees)
+	rig.set_meta("arms", arms)
+	rig.set_meta("elbows", elbows)
+	rig.set_meta("torso", torso)
+	rig.set_meta("gait", 0.0)
+	rig.set_meta("stride_weight", 0.0)
+	rig.set_meta("pose_tick", 0.0)
+	rig.set_meta("weight", 1.0 if hunter else 0.72)
 	return rig
 
 
 static func animate_unit(rig: Node3D, movement: Vector2, work_direction: Vector2, tick: float) -> void:
+	var delta := clampf(tick - float(rig.get_meta("pose_tick")), 0, 3)
+	rig.set_meta("pose_tick", tick)
 	var moving := not movement.is_zero_approx()
 	var heading := movement if moving else work_direction
 	if not heading.is_zero_approx():
-		rig.rotation.y = atan2(-heading.x, -heading.y)
-	var stride: Array = rig.get_meta("stride")
-	var phase := sin(tick * 0.48) * 0.55 if moving else 0.0
-	for index: int in range(stride.size()):
-		stride[index].rotation.x = phase if index == 0 or index == 3 else -phase
+		rig.rotation.y = lerp_angle(rig.rotation.y, atan2(-heading.x, -heading.y), 1.0 - exp(-delta * 0.85))
+	var weight := float(rig.get_meta("weight"))
+	var gait := float(rig.get_meta("gait")) + delta * minf(1.45, movement.length() * 2.35 / weight)
+	var blend := lerpf(float(rig.get_meta("stride_weight")), 1.0 if moving else 0.0, 1.0 - exp(-delta * 0.68))
+	rig.set_meta("gait", gait)
+	rig.set_meta("stride_weight", blend)
+	var legs: Array = rig.get_meta("legs")
+	var knees: Array = rig.get_meta("knees")
+	var arms: Array = rig.get_meta("arms")
+	var elbows: Array = rig.get_meta("elbows")
+	var torso: Node3D = rig.get_meta("torso")
+	var stride := sin(gait) * blend
+	for i: int in range(2):
+		var swing := stride if i == 0 else -stride
+		legs[i].rotation.x = swing * 0.63
+		knees[i].rotation.x = maxf(0.0, -swing) * 0.78
+		arms[i].rotation = Vector3(-swing * 0.48, 0, 0)
+		elbows[i].rotation.x = -0.24 - maxf(0.0, swing) * 0.45
+	torso.position.y = 0.43 + absf(stride) * 0.044 + sin(tick * 0.13) * 0.011 * (1.0 - blend)
+	torso.rotation = Vector3(-blend * 0.16, stride * 0.12, stride * 0.06)
 	if not moving and not work_direction.is_zero_approx():
-		stride[3].rotation.x = -0.7 + sin(tick * 0.6) * 0.55
+		var swing := smoothstep(-0.8, 0.85, sin(tick * 0.54))
+		arms[1].rotation.x = lerpf(-0.33, -2.14, swing)
+		elbows[1].rotation.x = lerpf(-0.13, -0.85, swing)
+		torso.rotation.x = lerpf(0.23, -0.16, swing)
 
 
-static func make_building(parent: Node3D, kind: String, size: Vector3, color: Color) -> void:
+static func _ellipsoid(parent: Node3D, position: Vector3, axes: Vector3, color: Color) -> MeshInstance3D:
+	var shape := SphereMesh.new()
+	shape.radius = 0.5
+	shape.height = 1.0
+	shape.radial_segments = 12
+	shape.rings = 6
+	var instance := _part(parent, shape, position, color)
+	instance.scale = axes
+	return instance
+
+
+static func _frustum(parent: Node3D, position: Vector3, top: float, bottom: float, height: float, color: Color, sides: int = 8) -> MeshInstance3D:
+	var shape := CylinderMesh.new()
+	shape.top_radius = top
+	shape.bottom_radius = bottom
+	shape.height = height
+	shape.radial_segments = sides
+	return _part(parent, shape, position, color)
+
+
+static func make_building(parent: Node3D, kind: String, size: Vector3, color: Color, level: int = 1) -> void:
 	var height := size.y
 	var width := size.x
 	var depth := size.z
@@ -74,28 +172,14 @@ static func make_building(parent: Node3D, kind: String, size: Vector3, color: Co
 			_box(parent, Vector3(0, 0.43, depth * 0.418), Vector3(width * 0.29, 0.67, 0.08), METAL)
 			_box(parent, Vector3(width * 0.26, height * 0.51, depth * 0.43), Vector3(0.21, 0.2, 0.06), COPPER)
 		"tower", "cannon", "frost", "fire", "arcane", "poison", "watch":
-			_box(parent, Vector3(0, 0.19, 0), Vector3(width, 0.38, depth), STONE)
-			_box(parent, Vector3(0, height * 0.48, 0), Vector3(width * 0.73, height * 0.83, depth * 0.73), STONE.darkened(0.18))
-			_box(parent, Vector3(0, height * 0.86, 0), Vector3(width, 0.24, depth), TRIM)
-			for x: float in [-0.33, 0.33]:
-				for z: float in [-0.33, 0.33]:
-					_box(parent, Vector3(x * width, height * 0.95, z * depth), Vector3(width * 0.26, 0.3, depth * 0.26), color.darkened(0.14))
-			_box(parent, Vector3(0, height * 0.7, depth * 0.375), Vector3(width * 0.37, 0.48, 0.06), color)
-			_box(parent, Vector3(0, height * 0.7, depth * 0.412), Vector3(width * 0.13, 0.14, 0.024), COPPER)
-			for level: float in [0.30, 0.54]:
-				_box(parent, Vector3(0, height * level, 0), Vector3(width * 0.78, 0.065, depth * 0.78), STONE.lightened(0.13))
+			_make_tower(parent, kind, size, color, level)
 		"wall":
 			_box(parent, Vector3(0, 0.19, 0), Vector3(width, 0.38, depth), STONE.darkened(0.25))
 			_box(parent, Vector3(0, height * 0.50, 0), Vector3(width * 0.97, height * 0.56, depth * 0.97), STONE.lerp(color, 0.57))
 			for x: float in [-0.32, 0.0, 0.32]:
 				_box(parent, Vector3(x * width, height * 0.86, 0), Vector3(width * 0.29, height * 0.27, depth * 0.93), TRIM.lerp(color, 0.42))
 		"gate":
-			_box(parent, Vector3(0, height * 0.45, 0), Vector3(width * 0.82, height * 0.78, depth), TIMBER)
-			for index: int in range(7):
-				var z := (float(index) - 3.0) * depth / 7.0
-				_box(parent, Vector3(0, height * 0.47, z), Vector3(width * 0.88, height * 0.84, depth * 0.115), color.darkened(0.24))
-			for y: float in [0.18, 0.82]:
-				_box(parent, Vector3(0, height * y, 0), Vector3(width * 0.96, 0.12, depth), METAL)
+			_make_gate(parent, size, color, level)
 		"shop", "elf_shop":
 			_box(parent, Vector3(0, 0.15, 0), Vector3(width * 1.12, 0.30, depth * 1.12), STONE)
 			_box(parent, Vector3(0, 0.39, -0.08), Vector3(width, 0.54, depth * 0.72), TIMBER)
@@ -107,7 +191,9 @@ static func make_building(parent: Node3D, kind: String, size: Vector3, color: Co
 			for index: int in range(3):
 				_box(parent, Vector3((index - 1) * width * 0.35, 1.30, depth * 0.63), Vector3(width * 0.25, 0.19, 0.09), color)
 			_box(parent, Vector3(0, 0.69, depth * 0.40), Vector3(width * 1.04, 0.12, depth * 0.30), COPPER.darkened(0.23))
-		"mine", "mill", "crystal", "repair":
+		"repair":
+			_make_engineer_barracks(parent, size, level)
+		"mine", "mill", "crystal":
 			_box(parent, Vector3(0, 0.10, 0), Vector3(width, 0.20, depth), STONE)
 			match kind:
 				"mine":
@@ -123,32 +209,116 @@ static func make_building(parent: Node3D, kind: String, size: Vector3, color: Co
 					for index: int in range(3):
 						var shard := _box(parent, Vector3((index - 1) * width * 0.25, height * (0.34 + 0.09 * index), (index % 2) * 0.22), Vector3(0.27, height * (0.46 + 0.15 * index), 0.26), Color("#8daedc").lightened(index * 0.10))
 						shard.rotation_degrees = Vector3(index * 9, 35, -24 + index * 18)
-				"repair":
-					_box(parent, Vector3(-width * 0.30, height * 0.40, 0), Vector3(0.16, height * 0.72, 0.20), TIMBER)
-					_box(parent, Vector3(0, height * 0.75, 0), Vector3(width * 0.82, 0.14, 0.18), COPPER)
-					_box(parent, Vector3(width * 0.22, height * 0.52, 0), Vector3(0.07, height * 0.36, 0.08), METAL)
-					_box(parent, Vector3(width * 0.22, height * 0.27, 0), Vector3(0.22, 0.15, 0.19), METAL)
-		"tree":
-			_box(parent, Vector3(0, 0.66, 0), Vector3(0.17, 1.32, 0.17), TIMBER)
-			_box(parent, Vector3(0, 0.07, 0), Vector3(0.25, 0.14, 0.25), TIMBER.darkened(0.16))
-			for tier: int in range(4):
-				var crown := CylinderMesh.new()
-				crown.top_radius = 0.0
-				crown.bottom_radius = 0.52 - tier * 0.091
-				crown.height = 0.76 - tier * 0.03
-				crown.radial_segments = 7
-				var leaves := MeshInstance3D.new()
-				var foliage := StandardMaterial3D.new()
-				foliage.albedo_color = color.lightened(tier * 0.06)
-				leaves.mesh = crown
-				leaves.material_override = foliage
-				leaves.position = Vector3(sin(tier * 2.6) * 0.056, 0.85 + tier * 0.31, cos(tier * 2.6) * 0.042)
-				leaves.rotation.y = tier * 0.43
-				parent.add_child(leaves)
-		"plug":
-			var rock := _box(parent, Vector3(0, height * 0.4, 0), Vector3(width * 0.8, height * 0.8, depth * 0.8), STONE)
-			rock.rotation.y = PI * 0.12
-			_box(parent, Vector3(0, height * 0.45, 0), Vector3(width * 0.94, 0.12, depth * 0.78), color.darkened(0.24))
+
+
+static func _make_engineer_barracks(parent: Node3D, size: Vector3, level: int) -> void:
+	var width := size.x
+	var height := size.y
+	var roof := Color("#534954").lerp(Color("#695942"), (level - 1) / 3.0)
+	_box(parent, Vector3(0, 0.12, 0), Vector3(width, 0.24, size.z), STONE.darkened(0.15))
+	_box(parent, Vector3(0, height * 0.42, -size.z * 0.09), Vector3(width * 0.88, height * 0.76, size.z * 0.73), STONE)
+	for side: float in [-1.0, 1.0]:
+		var half := _box(parent, Vector3(side * width * 0.24, height * 0.87, 0), Vector3(width * 0.60, 0.15, size.z * 0.95), roof)
+		half.rotation.z = -side * 0.43
+		for z: int in range(-2, 3):
+			_box(half, Vector3(0, 0.080, z * size.z * 0.175), Vector3(width * 0.61, 0.034, 0.045), roof.lightened(0.16))
+		_box(parent, Vector3(side * width * 0.32, height * 0.36, size.z * 0.33), Vector3(0.14, height * 0.66, 0.14), TIMBER)
+		_box(parent, Vector3(side * width * 0.24, height * 0.51, size.z * 0.282), Vector3(0.20, 0.21, 0.055), COPPER.darkened(0.13))
+	_box(parent, Vector3(0, height * 0.38, size.z * 0.31), Vector3(width * 0.31, height * 0.61, 0.105), TIMBER.darkened(0.28))
+	_box(parent, Vector3(0, height * 0.73, size.z * 0.34), Vector3(width * 0.42, 0.10, 0.15), COPPER)
+	_box(parent, Vector3(width * 0.31, height * 0.97, -size.z * 0.26), Vector3(0.23, 0.51, 0.24), STONE.darkened(0.21))
+	for stripe: int in range(level):
+		_box(parent, Vector3((stripe - (level - 1) * 0.5) * 0.11, height * 0.81, size.z * 0.47), Vector3(0.056, 0.12, 0.029), COPPER.lightened(0.25))
+
+
+static func _make_gate(parent: Node3D, size: Vector3, tint: Color, level: int) -> void:
+	var stage := mini(4, floori(float(level - 1) / 3.0))
+	var wood := TIMBER.lerp(tint, 0.5)
+	var plate := METAL.lerp(tint, 0.28 + stage * 0.13)
+	var height := size.y
+	var half_width := size.x * 0.5
+	var depth := size.z
+	for x: float in [-half_width * 0.8, half_width * 0.8]:
+		_box(parent, Vector3(x, height * 0.5, 0), Vector3(0.13, height * 0.9, depth), wood.darkened(0.22))
+	for i: int in range(11):
+		var z := (i - 5) * depth / 11.0
+		var material := wood.lightened((i % 3) * 0.11) if stage < 2 else plate.lightened((i % 3) * 0.09)
+		var y := height * (0.48 + float(i % 2) * 0.018)
+		_box(parent, Vector3(0, y, z), Vector3(size.x * 0.81, height * 0.87, depth / 11.4), material)
+		if stage >= 1:
+			_frustum(parent, Vector3(0, y + height * 0.44, z), 0.028, 0.13 if stage >= 3 else 0.09, 0.29 + stage * 0.07, TRIM.lerp(plate, 0.32))
+	for row: int in range(stage + 2):
+		var y := height * lerpf(0.19, 0.83, float(row) / (stage + 1))
+		_box(parent, Vector3(0, y, 0), Vector3(size.x * 0.96, 0.10, depth), plate)
+	for i: int in range(level):
+		var z := float(i) * depth / 16.0 - depth * 0.446
+		_frustum(parent, Vector3(0, height * 0.938, z), 0.034, 0.075, 0.095, COPPER if stage < 3 else Color("#a8e4ca"))
+	if stage >= 3:
+		for z: float in [-depth * 0.34, 0.0, depth * 0.34]:
+			var crest := _box(parent, Vector3(0, height * 0.65, z), Vector3(size.x * 1.01, 0.19, 0.35), tint.lightened(0.23))
+			crest.rotation.x = PI * 0.22
+
+
+static func _make_tower(parent: Node3D, kind: String, size: Vector3, color: Color, level: int) -> void:
+	var height := size.y
+	var width := size.x
+	var stone := STONE.lerp(color, 0.10 + level * 0.06)
+	_frustum(parent, Vector3(0, 0.19, 0), width * 0.49, width * 0.57, 0.38, STONE, 8)
+	_frustum(parent, Vector3(0, height * 0.45, 0), width * 0.34, width * 0.44, height * 0.77, stone.darkened(0.19), 8)
+	var tier := 1 + ((level - 1) >> 1)
+	for i: int in range(level + 1):
+		var y := height * lerpf(0.22, 0.72, float(i) / level)
+		_frustum(parent, Vector3(0, y, 0), width * 0.41, width * 0.42, 0.065, TRIM if i == level else stone, 8)
+	_frustum(parent, Vector3(0, height * 0.81, 0), width * 0.59, width * 0.35, height * 0.18, stone, 8)
+	for side_x: float in [-1.0, 1.0]:
+		for side_z: float in [-1.0, 1.0]:
+			_box(parent, Vector3(side_x * width * 0.31, height * 0.87, side_z * width * 0.31), Vector3(width * 0.23, 0.19 + tier * 0.10, width * 0.23), color.darkened(0.19))
+			if level >= 3:
+				_frustum(parent, Vector3(side_x * width * 0.31, height * 0.41, side_z * width * 0.31), width * 0.066, width * 0.133, height * 0.64, stone.lightened(0.16), 5)
+	if kind == "tower" or kind == "cannon":
+		var weapon := Node3D.new()
+		weapon.name = "TowerWeapon"
+		weapon.position.y = height * 0.92
+		parent.add_child(weapon)
+		if kind == "cannon":
+			_frustum(weapon, Vector3(0, 0.027, -0.13), 0.125 + tier * 0.022, 0.17 + tier * 0.021, 0.58, METAL).rotation.x = -PI * 0.5
+			_frustum(weapon, Vector3(0, 0.027, -0.414), 0.134 + tier * 0.022, 0.134 + tier * 0.022, 0.057, TRIM).rotation.x = PI * 0.5
+			_ellipsoid(weapon, Vector3(0, 0.027, -0.446), Vector3(0.16, 0.16, 0.022), Color("#192424"))
+		else:
+			for side: float in [-1.0, 1.0]:
+				var bow := _box(weapon, Vector3(side * 0.17, 0.018, -0.065), Vector3(0.29 + tier * 0.05, 0.073, 0.10), COPPER)
+				bow.rotation.y = side * 0.45
+			_box(weapon, Vector3(0, 0.045, -0.07), Vector3(0.094, 0.078, 0.57), METAL)
+	elif kind == "watch":
+		_frustum(parent, Vector3(0, height * 0.99, 0), 0.06, width * 0.53, 0.42 + tier * 0.065, METAL, 6)
+		_ellipsoid(parent, Vector3(0, height * 1.13, 0), Vector3(0.22, 0.2, 0.22) * (1.0 + tier * 0.14), Color("#e1d087"))
+	else:
+		var crystal := _frustum(parent, Vector3(0, height * 0.97, 0), 0.0, 0.14 + tier * 0.037, 0.28 + tier * 0.10, color.lightened(0.32), 5)
+		crystal.name = "TowerCrystal"
+		crystal.rotation.z = 0.19
+		for i: int in range(tier):
+			var angle := TAU * i / tier
+			var ornament := _frustum(parent, Vector3(sin(angle) * 0.27, height * 0.92, cos(angle) * 0.27), 0.0, 0.067, 0.27, color, 5)
+			ornament.rotation.z = sin(angle) * -0.35
+
+
+static func make_lumber_load(rig: Node3D) -> Node3D:
+	var cargo := Node3D.new()
+	var torso: Node3D = rig.get_meta("torso")
+	torso.add_child(cargo)
+	cargo.position = Vector3(0, 0.10, 0.20)
+	for y: float in [-0.085, 0.0, 0.085]:
+		var log := _frustum(cargo, Vector3(0, y, 0.0), 0.046, 0.054, 0.39, TIMBER.lightened(0.12))
+		log.rotation.z = PI * 0.5
+		for x: float in [-0.18, 0.18]:
+			_frustum(cargo, Vector3(x, y, 0), 0.043, 0.043, 0.025, Color("#b88c58")).rotation.z = PI * 0.5
+	return cargo
+
+
+static func make_stump(parent: Node3D) -> void:
+	_frustum(parent, Vector3.UP * 0.14, 0.16, 0.23, 0.28, TIMBER, 9)
+	_frustum(parent, Vector3.UP * 0.28, 0.153, 0.153, 0.027, Color("#bf9b68"), 9)
+	_frustum(parent, Vector3.UP * 0.295, 0.087, 0.087, 0.009, Color("#a17a53"), 9)
 
 
 static func make_construction_marker(parent: Node3D, size: Vector2) -> Node3D:
@@ -181,6 +351,10 @@ static func update_construction_marker(marker: Node3D, progress: float) -> void:
 static func _box(parent: Node3D, position: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
 	var mesh := BoxMesh.new()
 	mesh.size = size
+	return _part(parent, mesh, position, color)
+
+
+static func _part(parent: Node3D, mesh: Mesh, position: Vector3, color: Color) -> MeshInstance3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
 	material.roughness = 0.88
@@ -250,8 +424,7 @@ static func make_outpost(parent: Node3D, center: Vector3, radius: float) -> void
 	base.add_child(trim)
 
 	var glow := Color("#8bd4ab")
-	_box(base, Vector3(0, 0.12, 0), Vector3(0.75, 0.13, 0.28), glow)
-	_box(base, Vector3(0, 0.12, 0), Vector3(0.28, 0.13, 0.75), glow)
+	_make_campfire(base)
 	for side: float in [-1.0, 1.0]:
 		var x := side * radius * 0.73
 		var z := -radius * 0.5
@@ -260,6 +433,47 @@ static func make_outpost(parent: Node3D, center: Vector3, radius: float) -> void
 	var label := _world_label("Лагерь тролля", Color("#c0e2c9"), 27)
 	label.position = Vector3(0, 0.34, -radius * 0.62)
 	base.add_child(label)
+
+
+static func _make_campfire(parent: Node3D) -> void:
+	var pit := Node3D.new()
+	pit.name = "Campfire"
+	parent.add_child(pit)
+	for i: int in range(10):
+		var angle := TAU * i / 10.0
+		var point := Vector3(sin(angle) * 0.61, 0.13, cos(angle) * 0.61)
+		var stone := _ellipsoid(pit, point, Vector3(0.36, 0.27 + 0.034 * (i % 3), 0.27), STONE.darkened(0.24))
+		stone.rotation.y = angle
+	for i: int in range(4):
+		var log := _frustum(pit, Vector3(0, 0.18 + 0.022 * i, 0), 0.093, 0.111, 1.04, TIMBER.darkened(0.44))
+		log.rotation = Vector3(PI * 0.5, i * TAU / 4.0 + 0.29 * i, 0)
+	var flames: Array[Node3D] = []
+	for i: int in range(5):
+		var angle := TAU * i / 5.0
+		var pivot := Node3D.new()
+		pivot.position = Vector3(cos(angle) * 0.19, 0.24, sin(angle) * 0.19)
+		pit.add_child(pivot)
+		var color := Color("#ff8c24") if i % 2 == 0 else Color("#ffc95d")
+		var tongue := _frustum(pivot, Vector3.UP * 0.39, 0.016, 0.21, 0.86, color, 6)
+		var material: StandardMaterial3D = tongue.material_override
+		material.emission_enabled = true
+		material.emission = color
+		material.emission_energy_multiplier = 1.8
+		tongue.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		flames.append(pivot)
+	var light := OmniLight3D.new()
+	light.position = Vector3.UP * 0.75
+	light.light_color = Color("#ffa759")
+	light.omni_range = 6.0
+	pit.add_child(light)
+	var pulse := pit.create_tween().set_loops()
+	pulse.tween_method(func(phase: float) -> void:
+		for i: int in range(flames.size()):
+			var wave := phase * (2 + i % 3) + float(i)
+			flames[i].scale.y = 0.82 + sin(wave) * 0.23 + sin(wave * 2.0) * 0.15
+			flames[i].rotation.z = cos(wave) * 0.18
+		light.light_energy = 2.4 + sin(phase * 5.0) * 0.38 + cos(phase * 9.0) * 0.16,
+		0.0, TAU, 1.85)
 
 
 static func _world_label(text: String, color: Color, font_size: int) -> Label3D:
@@ -275,27 +489,34 @@ static func _world_label(text: String, color: Color, font_size: int) -> Label3D:
 
 
 static func animate_swing(rig: Node3D, direction: Vector2, phase: float, impact: float) -> void:
-	var stride: Array = rig.get_meta("stride")
-	var strike_start := impact * 0.7
-	var arm_angle: float
-	var twist: float
-	if phase < strike_start:
-		var windup := smoothstep(0.0, strike_start, phase)
-		arm_angle = lerpf(0.0, -2.05, windup)
-		twist = lerpf(0.0, -0.52, windup)
-	elif phase < impact:
-		var strike := smoothstep(strike_start, impact, phase)
-		arm_angle = lerpf(-2.05, 0.86, strike)
-		twist = lerpf(-0.52, 0.43, strike)
-	else:
-		var recovery := smoothstep(impact, 1.0, phase)
-		arm_angle = lerpf(0.86, 0.0, recovery)
-		twist = lerpf(0.43, 0.0, recovery)
-	rig.rotation.y = atan2(-direction.x, -direction.y) + twist
-	stride[3].rotation.x = arm_angle
-	stride[1].rotation.x = arm_angle * 0.26
+	var arms: Array = rig.get_meta("arms")
+	var elbows: Array = rig.get_meta("elbows")
+	var torso: Node3D = rig.get_meta("torso")
+	var legs: Array = rig.get_meta("legs")
+	var windup := smoothstep(0.0, impact * 0.72, phase)
+	var strike := smoothstep(impact * 0.72, impact, phase)
+	var recover := smoothstep(impact, 1.0, phase)
+	var pull := windup * (1.0 - strike)
+	var follow := strike * (1.0 - recover)
+	if not direction.is_zero_approx():
+		rig.rotation.y = atan2(-direction.x, -direction.y)
+	torso.rotation = Vector3(0.27 * follow - 0.18 * pull, -0.54 * pull + 0.59 * follow, -0.10 * pull)
+	torso.position.y -= 0.05 * follow
+	arms[1].rotation = Vector3(-2.28 * pull + 0.71 * follow, 0.28 * pull, -0.39 * pull)
+	arms[0].rotation.x = 0.42 * pull - 0.64 * follow
+	elbows[1].rotation.x = -0.24 - 0.89 * pull - 0.21 * follow
+	legs[0].rotation.x = -0.32 * follow
+	legs[1].rotation.x = 0.29 * follow
 
 
-static func add_tower_crystal(parent: Node3D, height: float, tint: Color) -> void:
-	var crystal := _box(parent, Vector3(0, height + 0.08, 0), Vector3(0.34, 0.34, 0.34), tint)
-	crystal.rotation_degrees = Vector3(25, 35, 42)
+static func animate_tower(parent: Node3D, target: Variant, phase: float, recoil: float) -> void:
+	var crystal := parent.get_node_or_null("TowerCrystal") as Node3D
+	if crystal != null:
+		crystal.rotation.y = phase * 0.055
+		crystal.scale = Vector3.ONE * (1.0 + 0.22 * recoil)
+	var weapon := parent.get_node_or_null("TowerWeapon") as Node3D
+	if weapon != null:
+		if target is Vector3:
+			var local := parent.to_local(target)
+			weapon.rotation.y = atan2(-local.x, -local.z)
+		weapon.rotation.x = recoil * 0.23
