@@ -124,17 +124,25 @@ func _order_attack(state, member: Dictionary, order: Dictionary) -> bool:
 
 
 func step(state) -> void:
-	for id: int in fighters.keys():
-		if not fighters.has(id):
-			continue
-		var member: Dictionary = fighters[id]
+	var wolves_present := false
+	for member: Dictionary in fighters.values():
 		var unit: Unit = member["unit"]
 		state._travel(unit, unit.speed / state.ticks_per_second, false, true)
-		if state.hunt_started():
-			_step_attack(state, member)
+		if member["kind"] == "wolf":
+			wolves_present = true
+			if state.inside_outpost(unit.position):
+				var heal := float(state.hunter_outpost["healing_per_second"]) / float(state.ticks_per_second)
+				unit.health = minf(float(unit.definition["health"]), unit.health + heal)
+	if not state.hunt_started():
+		return
+	if wolves_present:
+		state._refresh_hunter_sight()
+	for id: int in fighters.keys():
+		if fighters.has(id):
+			_step_attack(state, fighters[id])
 	for player: int in champions:
 		var member: Dictionary = champions[player]
-		if state.hunt_started() and member["unit"].health > 0.0:
+		if member["unit"].health > 0.0:
 			_step_attack(state, member)
 
 

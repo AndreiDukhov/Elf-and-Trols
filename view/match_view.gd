@@ -148,6 +148,7 @@ func _ready() -> void:
 		lan.command_rejected.connect(_network_rejected)
 	minimap.configure(simulation, camera)
 	minimap.ping.connect(_ping)
+	$HUD/FocusElf.pressed.connect(_focus_elf)
 	tactics.configure(simulation)
 	tactics.action.connect(_use_tactic)
 	$HUD/Development/Build.pressed.connect(_open_tactics.bind("build"))
@@ -1642,6 +1643,23 @@ func _ping(point: Vector2) -> void:
 	_send_command({"type": "ping", "target": point})
 
 
+func _focus_elf() -> void:
+	var unit: Unit = simulation.units[active_player]
+	if active_player == 2 or unit.health <= 0.0:
+		return
+	selecting = false
+	selection_box.hide()
+	selected_squad.clear()
+	selected_building = null
+	selected_engineer = 0
+	selected_player = active_player
+	aimed_order = ""
+	aimed_ability = ""
+	tactics.close_panel()
+	_cancel_build()
+	camera.set_focus(unit.position)
+
+
 func _refresh_game_status() -> void:
 	var hunting := simulation.hunt_started()
 	var phase := simulation.match_phase()
@@ -1657,6 +1675,7 @@ func _refresh_game_status() -> void:
 		var seconds := ceili(float(simulation.preparation_ticks - simulation.tick) / simulation.ticks_per_second)
 		$HUD/HunterBlackout/Countdown.text = "Охота начнётся через %d с" % seconds
 	last_hunt_started = hunting
+	$HUD/FocusElf.visible = active_player != 2 and not spectator
 	var main_controls := not spectator and (selected_squad.is_empty() or selected_player == active_player)
 	$HUD/Development/Build.visible = main_controls and active_player != 2 and not simulation.warband.champions.has(active_player)
 	$HUD/Development/Skills.visible = main_controls

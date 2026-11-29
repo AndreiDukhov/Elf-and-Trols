@@ -43,6 +43,7 @@ var hunter_attack: Dictionary = {}
 var hunter_hit: Dictionary = {}
 var hunter_swing_target: Vector2
 var _swing_order: Dictionary = {}
+var _next_hunter_scan: int = 0
 var _swing_start: int = 0
 var _swing_impact: int = 0
 var _swing_end: int = 0
@@ -219,8 +220,11 @@ func _step_queued_orders() -> void:
 			continue
 		if not unit.path.is_empty() or construction.has(player_id) or gathering.has(player_id) or repair_orders.has(player_id):
 			continue
-		if player_id == 2 and (not hunter_attack.is_empty() or tick < _swing_end and not _swing_order.is_empty()):
-			continue
+		if player_id == 2:
+			var commanded_attack: bool = not hunter_attack.is_empty() and not hunter_attack.get("automatic", false)
+			var commanded_swing: bool = tick < _swing_end and not _swing_order.is_empty() and not _swing_order.get("automatic", false)
+			if commanded_attack or commanded_swing:
+				continue
 		if not warband.champions.get(player_id, {}).get("order", {}).is_empty():
 			continue
 		var orders: Array = unit_orders[player_id]
@@ -716,7 +720,7 @@ func movement_speed(player_id: int) -> float:
 	var unit: Unit = units[player_id]
 	if player_id != 2:
 		return maxf(1.0, unit.speed + unit.effect("escape", tick) - unit.effect("shaken", tick))
-	var slow := unit.effect("frost", tick) * (1.0 - _inventory_bonus("slow_resist"))
+	var slow := unit.effect("frost", tick) * (1.0 - clampf(_inventory_bonus("slow_resist"), 0.0, 1.0))
 	if unit.has_effect("unbroken", tick):
 		slow = 0.0
 	return (unit.speed + unit.effect("charge", tick)) * (1.0 + unit.effect("berserk", tick) - clampf(slow, 0.0, 0.8))
@@ -1081,8 +1085,12 @@ func outpost_center() -> Vector2:
 
 
 func hunter_at_outpost() -> bool:
-	var hunter: Unit = units[2]
-	return hunter.position.distance_to(outpost_center()) <= float(hunter_outpost["healing_radius"])
+	return inside_outpost(units[2].position)
+
+
+func inside_outpost(point: Vector2) -> bool:
+	var radius := float(hunter_outpost["healing_radius"])
+	return point.distance_squared_to(outpost_center()) <= radius * radius
 
 
 func shop_unlock_level(shop: String) -> int:
@@ -1195,7 +1203,7 @@ func hunter_max_health() -> float:
 
 func hunter_attack_speed() -> float:
 	var hunter: Unit = units[2]
-	var slow := hunter.effect("frost", tick) * (1.0 - _inventory_bonus("slow_resist"))
+	var slow := hunter.effect("frost", tick) * (1.0 - clampf(_inventory_bonus("slow_resist"), 0.0, 1.0))
 	var base := float(hunter.definition["attacks_per_second"]) + _inventory_bonus("attack_speed_bonus") + hero.bonus("attack_speed")
 	return maxf(0.1, base * (1.0 + hunter.effect("berserk", tick) - clampf(slow, 0.0, 0.8)))
 
@@ -1321,15 +1329,28 @@ func hunter_swing_impact_phase() -> float:
 func _step_hunter() -> void:
 	hunter_hit.clear()
 	var hunter: Unit = units[2]
-	if not hunt_started() or hunter_attack.is_empty() or hunter.health <= 0.0:
+	if not hunt_started() or hunter.health <= 0.0:
 		return
+	var reach := float(hunter.definition["attack_range"])
+	if hunter.has_effect("shadow", tick) and hunter_attack.get("automatic", false):
+		hunter_attack.clear()
+		_swing_order.clear()
+	if hunter_attack.is_empty():
+		if not hunter.path.is_empty() or unit_orders.has(2) or not _hunter_shop_order.is_empty():
+			return
+		if hunter.has_effect("shadow", tick) or tick < maxi(_swing_end, _next_hunter_scan):
+			return
+		_next_hunter_scan = tick + _ticks(0.15)
+		hunter_attack = _find_hunter_auto_target(hunter, reach)
+		if hunter_attack.is_empty():
+			return
+		hunter_attack["automatic"] = true
 	var area := _attack_area(hunter_attack)
 	if not area.has_area() or not combat_target_visible(2, hunter_attack):
 		hunter_attack.clear()
 		return
-	var reach := float(hunter.definition["attack_range"])
 	if _distance_to_area(hunter.position, area) > reach * reach or not _can_strike_height(hunter.position, area):
-		if hunter.path.is_empty() and not _approach_target(hunter, area, reach):
+		if hunter_attack.get("automatic", false) or (hunter.path.is_empty() and not _approach_target(hunter, area, reach)):
 			hunter_attack.clear()
 		return
 	if not hunter.path.is_empty():
@@ -1351,6 +1372,47 @@ func _step_hunter() -> void:
 	_swing_end = tick + duration
 	_swing_order = hunter_attack.duplicate()
 	hunter_swing_target = area.get_center()
+
+
+func _find_hunter_auto_target(hunter: Unit, reach: float) -> Dictionary:
+	var targets: Array[Dictionary] = []
+	for id: int in units:
+		if id != 2:
+			targets.append({"target_player": id})
+	for crew: Dictionary in [forestry.workers, engineers.crew, warband.fighters]:
+		for id: int in crew:
+			if crew[id]["owner"] != 2:
+				targets.append({"target_worker": id})
+	var target := _closest_hunter_target(hunter.position, reach, targets)
+	if not target.is_empty():
+		return target
+	targets.clear()
+	var seen: Dictionary = {}
+	var bounds := Rect2(hunter.position, Vector2.ZERO).grow(reach)
+	for y: int in range(floori(bounds.position.y), floori(bounds.end.y) + 1):
+		for x: int in range(floori(bounds.position.x), floori(bounds.end.x) + 1):
+			var anchor: Variant = _occupied.get(Vector2i(x, y))
+			if anchor == null or seen.has(anchor):
+				continue
+			seen[anchor] = true
+			var owner := int(buildings[anchor]["owner"])
+			if owner > 0 and owner != 2:
+				targets.append({"cell": anchor})
+	return _closest_hunter_target(hunter.position, reach, targets)
+
+
+func _closest_hunter_target(point: Vector2, reach: float, targets: Array[Dictionary]) -> Dictionary:
+	var nearest := reach * reach
+	var best: Dictionary = {}
+	for order: Dictionary in targets:
+		var area := _attack_area(order)
+		if not area.has_area():
+			continue
+		var distance := _distance_to_area(point, area)
+		if distance <= nearest and _can_strike_height(point, area) and combat_target_visible(2, order):
+			nearest = distance
+			best = order
+	return best
 
 
 func _resolve_hunter_hit() -> void:
@@ -1524,19 +1586,21 @@ func hunter_can_see(point: Vector2) -> bool:
 	if not _hunter_contact.is_empty() and hunter.position == _hunter_contact["position"]:
 		if point.is_equal_approx(_hunter_contact["center"]):
 			return true
-	var radius := float(content["simulation"]["hunter_sight"])
-	if point.distance_squared_to(hunter.position) > radius * radius:
-		return false
-	_refresh_hunter_sight()
-	return hunter_sight.current.has(Vector2i(point.floor()))
+	if hunter.position != _sight_position:
+		_refresh_hunter_sight()
+	return hunter_sight.sees(point)
 
 
 func _refresh_hunter_sight() -> void:
-	var position: Vector2 = units[2].position
-	if position == _sight_position:
-		return
-	_sight_position = position
-	hunter_sight.update(terrain, position, size, float(content["simulation"]["hunter_sight"]))
+	_sight_position = units[2].position
+	var sources: Dictionary = {}
+	if buildings.has(hunter_camp):
+		sources[-1] = {"position": outpost_center(), "radius": float(hunter_outpost["sight_radius"])}
+	for id: int in warband.fighters:
+		var member: Dictionary = warband.fighters[id]
+		if member["kind"] == "wolf":
+			sources[id] = {"position": member["unit"].position, "radius": float(member["unit"].definition["sight"])}
+	hunter_sight.update(terrain, _sight_position, size, float(content["simulation"]["hunter_sight"]), sources)
 
 
 func _record_hunter_collision(hunter: Unit, next_anchor: Vector2i) -> void:
@@ -1754,6 +1818,7 @@ func _use_item(hunter: Unit, slot: int) -> bool:
 			var center := Vector2i(outpost_center())
 			if not _teleport_beside(hunter, Rect2i(center - Vector2i.ONE, Vector2i(2, 2))):
 				return false
+			_refresh_hunter_sight()
 			hunter_attack.clear()
 			_swing_order.clear()
 			_hunter_scouting = false

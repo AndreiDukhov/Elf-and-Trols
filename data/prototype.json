@@ -98,7 +98,7 @@
       "2": {"name": "Солдат", "cost": 85, "wood_cost": 15, "health": 155, "speed": 4.6, "damage": 23, "interval": 1.05, "reach": 1.1},
       "3": {"name": "Тяжёлый солдат", "cost": 145, "wood_cost": 35, "health": 250, "speed": 4.1, "damage": 42, "interval": 1.15, "reach": 1.2}
     }},
-    "wolves": {"name": "Волк", "limit": 2, "seconds": 6, "cost": 550, "health": 210, "speed": 7.2, "damage": 28, "interval": 0.9, "reach": 1.1},
+    "wolves": {"name": "Волк", "limit": 2, "seconds": 6, "cost": 550, "health": 210, "speed": 7.2, "sight": 9, "damage": 28, "interval": 0.9, "reach": 1.1},
     "champion": {"cost": 850, "wood_cost": 160, "crystal_cost": 20, "seconds": 10}
   },
   "forestry": {"hire_seconds": 3, "slots": 2, "worker_health": 45, "worker_speed": 4.8, "work_radius": 32, "tiers": {
@@ -112,8 +112,8 @@
     "3": {"name": "Инженер T3", "cost": 140, "wood_cost": 30, "crystal_cost": 5, "health": 125, "speed": 5, "repair": 42}
   }},
   "hero": {
-    "base_mana": 100, "mana_per_second": 4, "level_cap": 10, "xp_step": 40, "recon_target": 3, "recon_xp": 25, "recon_gold": 20, "stat_points_per_level": 2,
-    "structure_xp_per_health": 0.22, "structure_destroy_xp": 12, "tower_destroy_xp": 20, "kill_xp": 55, "kill_gold": 45,
+    "base_mana": 100, "mana_per_second": 4, "level_cap": 10, "xp_step": 34, "recon_target": 3, "recon_xp": 25, "recon_gold": 20, "stat_points_per_level": 2,
+    "structure_xp_per_health": 0.28, "structure_destroy_xp": 12, "tower_destroy_xp": 20, "kill_xp": 55, "kill_gold": 45,
     "stats": {"power": 4, "health": 35, "armor": 4, "mana": 12, "attack_speed": 0.12, "magic_power": 5, "magic_resist": 0.04, "mana_regeneration": 0.8},
     "abilities": {
       "strike": {"description": "Сильный удар по выбранному эльфу или сооружению.", "name": "Сокрушительный удар", "key": "Q", "target": "enemy", "mana": 20, "cooldown": 7, "range": 3.1, "power": 42, "requires": 1},
@@ -159,10 +159,11 @@
     "arcane_unlock": {"name": "Магические ядра", "description": "Открывает Магическую башню в списке специализаций.", "lab": 3, "once": true, "cost": 180, "wood": 45, "crystals": 15},
     "poison_unlock": {"name": "Алхимические снаряды", "description": "Открывает Ядовитую башню в списке специализаций.", "lab": 3, "once": true, "cost": 160, "wood": 45, "crystals": 12}
   },
-  "hunter_damage_gold_multiplier": 0.5,
+  "hunter_damage_gold_multiplier": 0.8,
   "hunter_outpost": {
     "center_offset": [0, 0],
     "healing_radius": 3.0,
+    "sight_radius": 18,
     "healing_per_second": 650,
     "trade_radius": 3.25,
     "inventory_slots": 6,
@@ -173,19 +174,31 @@
       "speed": {"name": "Походная лавка", "offset": [5, 2], "color": "#78b9e2"},
       "attack_t2": {"name": "Высшая кузня · T2", "offset": [-5, -4], "color": "#ed9a71", "requires": 4},
       "survival_t2": {"name": "Высшие обереги · T2", "offset": [0, -4], "color": "#b8be78", "requires": 4},
-      "speed_t2": {"name": "Снаряжение ветра · T2", "offset": [5, -4], "color": "#a3a8e6", "requires": 4}
+      "speed_t2": {"name": "Снаряжение ветра · T2", "offset": [5, -4], "color": "#a3a8e6", "requires": 4},
+      "attack_t3": {"name": "Кузня титанов · T3", "offset": [-5, 7], "color": "#ffbe78", "requires": 7},
+      "survival_t3": {"name": "Древние реликвии · T3", "offset": [0, 7], "color": "#b7e6a0", "requires": 7},
+      "speed_t3": {"name": "Лавка громовержца · T3", "offset": [5, 7], "color": "#c4b1fb", "requires": 7}
     }
   },
   "items": {
-    "ironmaul": {"name": "Кувалда осады", "shop": "attack_t2", "cost": 800, "damage_bonus": 42, "siege_bonus": 0.32, "quality": 2},
-    "bloodblade": {"name": "Клинок раскола", "shop": "attack_t2", "cost": 960, "damage_bonus": 36, "penetration": 28, "critical": 0.16, "quality": 2},
-    "warmarch": {"name": "Бубен похода", "shop": "attack_t2", "cost": 750, "attack_speed_bonus": 0.55, "damage_bonus": 16, "quality": 2},
-    "runeguard": {"name": "Рунный панцирь", "shop": "survival_t2", "cost": 850, "health_bonus": 270, "armor_bonus": 42, "quality": 2},
-    "everspring": {"name": "Родниковое ядро", "shop": "survival_t2", "cost": 900, "health_bonus": 190, "regeneration_bonus": 8, "quality": 2},
-    "greyward": {"name": "Хранитель тумана", "shop": "survival_t2", "cost": 950, "magic_resist": 0.32, "health_bonus": 200, "quality": 2},
-    "windboots": {"name": "Сапоги грозы", "shop": "speed_t2", "cost": 780, "speed_bonus": 2.65, "slow_resist": 0.28, "quality": 2},
-    "dustring": {"name": "Кольцо пыльной бури", "shop": "speed_t2", "cost": 700, "speed_bonus": 1.6, "attack_speed_bonus": 0.4, "quality": 2},
-    "swiftcharm": {"name": "Печать спешки", "shop": "speed_t2", "cost": 920, "speed_bonus": 2.0, "cooldown_reduction": 0.22, "quality": 2},
+    "ironmaul": {"name": "Кувалда осады", "shop": "attack_t2", "cost": 700, "damage_bonus": 48, "siege_bonus": 0.37, "quality": 2},
+    "bloodblade": {"name": "Клинок раскола", "shop": "attack_t2", "cost": 840, "damage_bonus": 41, "penetration": 32, "critical": 0.18, "quality": 2},
+    "warmarch": {"name": "Бубен похода", "shop": "attack_t2", "cost": 660, "attack_speed_bonus": 0.62, "damage_bonus": 18, "quality": 2},
+    "runeguard": {"name": "Рунный панцирь", "shop": "survival_t2", "cost": 740, "health_bonus": 305, "armor_bonus": 48, "quality": 2},
+    "everspring": {"name": "Родниковое ядро", "shop": "survival_t2", "cost": 790, "health_bonus": 215, "regeneration_bonus": 9, "quality": 2},
+    "greyward": {"name": "Хранитель тумана", "shop": "survival_t2", "cost": 830, "magic_resist": 0.36, "health_bonus": 230, "quality": 2},
+    "windboots": {"name": "Сапоги грозы", "shop": "speed_t2", "cost": 690, "speed_bonus": 2.95, "slow_resist": 0.32, "quality": 2},
+    "dustring": {"name": "Кольцо пыльной бури", "shop": "speed_t2", "cost": 620, "speed_bonus": 1.8, "attack_speed_bonus": 0.46, "quality": 2},
+    "swiftcharm": {"name": "Печать спешки", "shop": "speed_t2", "cost": 810, "speed_bonus": 2.25, "cooldown_reduction": 0.25, "quality": 2},
+    "titan_maul": {"name": "Молот великана", "shop": "attack_t3", "cost": 1550, "damage_bonus": 76, "siege_bonus": 0.62, "quality": 3},
+    "black_axe": {"name": "Чёрная секира", "shop": "attack_t3", "cost": 1750, "damage_bonus": 65, "penetration": 52, "critical": 0.26, "quality": 3},
+    "war_drum": {"name": "Барабан великой охоты", "shop": "attack_t3", "cost": 1450, "damage_bonus": 31, "attack_speed_bonus": 0.92, "quality": 3},
+    "obsidian_plate": {"name": "Обсидиановый доспех", "shop": "survival_t3", "cost": 1600, "health_bonus": 490, "armor_bonus": 74, "quality": 3},
+    "ancient_heart": {"name": "Сердце древнего", "shop": "survival_t3", "cost": 1500, "health_bonus": 380, "regeneration_bonus": 15, "quality": 3},
+    "void_shield": {"name": "Щит Пустоты", "shop": "survival_t3", "cost": 1700, "health_bonus": 350, "magic_resist": 0.52, "quality": 3},
+    "thunder_boots": {"name": "Поступь громовержца", "shop": "speed_t3", "cost": 1500, "speed_bonus": 4.1, "slow_resist": 0.50, "quality": 3},
+    "storm_ring": {"name": "Кольцо урагана", "shop": "speed_t3", "cost": 1450, "speed_bonus": 2.8, "attack_speed_bonus": 0.70, "quality": 3},
+    "tempest_compass": {"name": "Компас вихревых троп", "shop": "speed_t3", "cost": 1650, "speed_bonus": 3.3, "cooldown_reduction": 0.36, "quality": 3},
     "claws": {"name": "Зубцы из кремня", "shop": "attack", "cost": 30, "damage_bonus": 8},
     "axe": {"name": "Секира кузни", "shop": "attack", "cost": 65, "damage_bonus": 15},
     "fang": {"name": "Багровый клык", "shop": "attack", "cost": 105, "damage_bonus": 23, "critical": 0.12, "quality": 2},
