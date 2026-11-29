@@ -9,6 +9,8 @@ signal notice(text: String)
 var simulation: MatchState
 var sender: Callable
 var selected_shop: String = ""
+var selected_tier: int = 1
+var tier_buttons: Array[Button] = []
 @onready var shop_panel: PanelContainer = $"../ShopStock"
 var stock_section: VBoxContainer
 var shop_title: Label
@@ -33,6 +35,17 @@ func configure(state: MatchState) -> void:
 	shop_title = _label("", 20, Color.WHITE)
 	StoneSkin.title(shop_title)
 	stock_section.add_child(shop_title)
+	var tabs := HBoxContainer.new()
+	stock_section.add_child(tabs)
+	for tier: int in range(1, 4):
+		var tab := Button.new()
+		tab.text = "Т%d" % tier
+		tab.focus_mode = Control.FOCUS_NONE
+		tab.toggle_mode = true
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.pressed.connect(_select_tier.bind(tier))
+		tabs.add_child(tab)
+		tier_buttons.append(tab)
 	shop_hint = _label("", 13, Color("#b3c0c5"))
 	stock_section.add_child(shop_hint)
 	stock = GridContainer.new()
@@ -47,7 +60,7 @@ func configure(state: MatchState) -> void:
 	bag_title = _label("Артефакты", 13, Color("#dce6e6"))
 	layout.add_child(bag_title)
 	var slots := GridContainer.new()
-	slots.columns = 3
+	slots.columns = 4
 	slots.add_theme_constant_override("h_separation", 3)
 	slots.add_theme_constant_override("v_separation", 3)
 	layout.add_child(slots)
@@ -67,15 +80,29 @@ func open_shop(shop: String) -> void:
 	if not simulation.shop_in_range(shop) or shop == selected_shop:
 		return
 	selected_shop = shop
+	var definition: Dictionary = simulation.hunter_outpost["shops"][shop]
+	shop_title.text = definition["name"]
+	shop_title.modulate = Color(definition["color"])
+	stock_section.show()
+	shop_panel.show()
+	_select_tier(1)
+
+
+func _select_tier(tier: int) -> void:
+	if selected_shop.is_empty():
+		return
+	selected_tier = tier
+	for i: int in range(tier_buttons.size()):
+		var tab := tier_buttons[i]
+		tab.set_pressed_no_signal(i + 1 == tier)
+		tab.tooltip_text = "Т%d · с уровня %d" % [i + 1, simulation.shop_unlock_level(i + 1)]
 	for child: Node in stock.get_children():
 		stock.remove_child(child)
 		child.queue_free()
 	stock_slots.clear()
-	var definition: Dictionary = simulation.hunter_outpost["shops"][shop]
-	shop_title.text = definition["name"]
-	shop_title.modulate = Color(definition["color"])
 	for item: String in simulation.content["items"]:
-		if simulation.content["items"][item]["shop"] != shop:
+		var definition: Dictionary = simulation.content["items"][item]
+		if definition["shop"] != selected_shop or simulation.item_tier(definition) != selected_tier:
 			continue
 		var slot := ArtifactSlot.new()
 		slot.pressed.connect(_buy.bind(item))
@@ -83,8 +110,6 @@ func open_shop(shop: String) -> void:
 		slot.custom_minimum_size = Vector2(70, 65)
 		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		stock_slots[item] = slot
-	stock_section.show()
-	shop_panel.show()
 	refresh(true)
 
 
@@ -118,7 +143,7 @@ func refresh(enabled: bool) -> void:
 	if selected_shop.is_empty():
 		return
 	var help := "Перетащи артефакт в свободный слот"
-	var required_level := simulation.shop_unlock_level(selected_shop)
+	var required_level := simulation.shop_unlock_level(selected_tier)
 	if simulation.hero.level < required_level:
 		help = "Откроется на уровне %d" % required_level
 	elif occupied == bag_slots.size():
@@ -179,7 +204,8 @@ func _sell(slot: int) -> void:
 func _tint(definition: Dictionary) -> Color:
 	if definition.is_empty():
 		return Color("#b9c6ca")
-	return Color(simulation.hunter_outpost["shops"][definition["shop"]]["color"])
+	var color := Color(simulation.hunter_outpost["shops"][definition["shop"]]["color"])
+	return color.lerp(Color("#f2c978"), (simulation.item_tier(definition) - 1) * 0.23)
 
 
 func _description(definition: Dictionary) -> String:
@@ -217,6 +243,8 @@ func _description(definition: Dictionary) -> String:
 		text += "\nИгнорирует %s брони" % definition["penetration"]
 	if definition.has("critical"):
 		text += "\n%d%% шанс критического удара" % roundi(float(definition["critical"]) * 100.0)
+	if definition.has("lifesteal"):
+		text += "\n%d%% вампиризма против эльфов" % roundi(float(definition["lifesteal"]) * 100.0)
 	if definition.has("magic_resist"):
 		text += "\n%d%% сопротивления магии" % roundi(float(definition["magic_resist"]) * 100.0)
 	if definition.has("slow_resist"):

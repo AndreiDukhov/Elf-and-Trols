@@ -30,10 +30,16 @@ func earn(amount: float) -> void:
 
 
 func spend_stat(stat: String) -> bool:
-	if stat_points <= 0 or not rules["stats"].has(stat):
+	if stat_points <= 0 or not raise_stat(stat):
+		return false
+	stat_points -= 1
+	return true
+
+
+func raise_stat(stat: String) -> bool:
+	if not rules["stats"].has(stat):
 		return false
 	stats[stat] = int(stats.get(stat, 0)) + 1
-	stat_points -= 1
 	return true
 
 

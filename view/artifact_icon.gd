@@ -25,12 +25,24 @@ func _draw() -> void:
 				var shift := Vector2(index * 6.0, index * -2.5)
 				_shape([Vector2(9, 33) + shift, Vector2(12, 20) + shift, Vector2(21, 12) + shift,
 					Vector2(18, 23) + shift, Vector2(15, 34) + shift], pale, dark)
+		"jagged_spear", "sunder_spear":
+			_line(Vector2(11, 38), Vector2(34, 14), dark, 5)
+			_line(Vector2(11, 38), Vector2(34, 14), accent, 2)
+			_shape([Vector2(24, 18), Vector2(39, 8), Vector2(32, 23), Vector2(29, 19), Vector2(24, 23)], pale, dark)
+		"runner_belt", "storm_belt":
+			_shape([Vector2(10, 18), Vector2(39, 16), Vector2(39, 28), Vector2(10, 30)], accent, dark)
+			_shape([Vector2(19, 16), Vector2(29, 15), Vector2(30, 29), Vector2(20, 30)], pale, dark)
+			_line(Vector2(23, 23), Vector2(31, 22), dark, 2)
+		"shaman_mask":
+			_shape([Vector2(9, 12), Vector2(19, 16), Vector2(29, 16), Vector2(39, 12), Vector2(32, 32), Vector2(24, 39), Vector2(16, 32)], accent, dark)
+			_line(Vector2(16, 22), Vector2(21, 24), pale, 2.5)
+			_line(Vector2(32, 22), Vector2(27, 24), pale, 2.5)
 		"axe", "bloodblade", "black_axe":
 			_line(Vector2(13, 36), Vector2(31, 13), dark, 7)
 			_line(Vector2(13, 36), Vector2(31, 13), Color("#c9956b"), 3)
 			_shape([Vector2(23, 13), Vector2(34, 9), Vector2(40, 14), Vector2(36, 24),
 				Vector2(30, 20), Vector2(25, 23)], pale, dark)
-		"fang":
+		"fang", "vampire_fang":
 			_shape([Vector2(13, 14), Vector2(22, 9), Vector2(33, 13), Vector2(35, 24),
 				Vector2(28, 34), Vector2(19, 39), Vector2(21, 28), Vector2(14, 24)], accent, dark)
 			_line(Vector2(23, 13), Vector2(30, 16), pale, 2.5)
@@ -41,7 +53,7 @@ func _draw() -> void:
 			for y: int in [21, 26, 31]:
 				_line(Vector2(17, y - 2), Vector2(24, y + 1), pale, 1.8)
 				_line(Vector2(24, y + 1), Vector2(31, y - 2), pale, 1.8)
-		"charm":
+		"charm", "stone_skin":
 			draw_arc(Vector2(24, 18), 8.0, PI, TAU, 24, pale, 3, true)
 			_shape([Vector2(24, 13), Vector2(35, 23), Vector2(25, 38), Vector2(14, 24)], Color("#d6a050"), dark)
 			_shape([Vector2(24, 18), Vector2(29, 23), Vector2(24, 31), Vector2(19, 24)], Color("#ffd473"), pale)
@@ -60,7 +72,7 @@ func _draw() -> void:
 				Vector2(34, 21), Vector2(27, 29), Vector2(20, 31)], pale, dark)
 			_line(Vector2(11, 38), Vector2(33, 14), dark, 1.8)
 			_line(Vector2(19, 29), Vector2(19, 23), accent, 1.8)
-		"spur":
+		"spur", "hunter_spurs":
 			_shape([Vector2(27, 8), Vector2(12, 26), Vector2(23, 25),
 				Vector2(19, 40), Vector2(37, 20), Vector2(26, 21)], pale, dark)
 			_line(Vector2(13, 13), Vector2(16, 10), accent, 2.0)
@@ -78,7 +90,7 @@ func _draw() -> void:
 		"shield", "greyward", "void_shield":
 			_shape([Vector2(24, 8), Vector2(37, 14), Vector2(34, 30), Vector2(24, 39), Vector2(14, 30), Vector2(11, 14)], accent, dark)
 			_shape([Vector2(24, 13), Vector2(31, 22), Vector2(24, 33), Vector2(17, 22)], pale, dark)
-		"crown":
+		"crown", "blood_crest":
 			_shape([Vector2(12, 17), Vector2(18, 23), Vector2(24, 11), Vector2(30, 23),
 				Vector2(37, 17), Vector2(33, 34), Vector2(15, 34)], Color("#dfa85a"), dark)
 			draw_circle(Vector2(24, 27), 2.7, pale, true, -1.0, true)

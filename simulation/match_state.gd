@@ -282,8 +282,8 @@ func _apply_order(player_id: int, command: Dictionary) -> bool:
 		"clear_building_queue":
 			var cell: Variant = command.get("cell")
 			return cell is Vector2i and building_at(cell).get("owner") == player_id and building_orders.erase(building_anchor(cell))
-		"spend_stat":
-			return player_id == 2 and _spend_stat(unit, str(command.get("stat", "")))
+		"spend_stat", "buy_stat":
+			return player_id == 2 and _spend_stat(unit, str(command.get("stat", "")), action == "buy_stat")
 		"learn":
 			return player_id == 2 and hero.learn(str(command.get("ability", "")))
 		"cast":
@@ -447,7 +447,7 @@ func _add_building(anchor: Vector2i, kind: String, owner: int, turns: int = 0) -
 	var orientation := placement_turns(anchor, kind, turns)
 	var area := _building_area(anchor, kind, orientation)
 	buildings[anchor] = {"kind": kind, "owner": owner, "level": 1, "turns": orientation,
-		"health": float(definition.get("health", 0)), "xp_damage_left": float(definition.get("health", 0))}
+		"health": float(definition.get("health", 0))}
 	if kind == "tree":
 		buildings[anchor]["wood"] = int(definition["wood"])
 	for z: int in range(area.size.y):
@@ -720,10 +720,15 @@ func movement_speed(player_id: int) -> float:
 	var unit: Unit = units[player_id]
 	if player_id != 2:
 		return maxf(1.0, unit.speed + unit.effect("escape", tick) - unit.effect("shaken", tick))
-	var slow := unit.effect("frost", tick) * (1.0 - clampf(_inventory_bonus("slow_resist"), 0.0, 1.0))
+	return (unit.speed + hero.bonus("move_speed") + unit.effect("charge", tick)) * (1.0 + unit.effect("berserk", tick) - hunter_slow())
+
+
+func hunter_slow() -> float:
+	var unit: Unit = units[2]
 	if unit.has_effect("unbroken", tick):
-		slow = 0.0
-	return (unit.speed + unit.effect("charge", tick)) * (1.0 + unit.effect("berserk", tick) - clampf(slow, 0.0, 0.8))
+		return 0.0
+	var resistance := clampf(_inventory_bonus("slow_resist"), 0.0, 1.0)
+	return clampf(unit.effect("frost", tick) * (1.0 - resistance), 0.0, 0.8)
 
 
 func _price(definition: Dictionary) -> Dictionary:
@@ -900,7 +905,6 @@ func _step_development() -> void:
 				building["kind"] = key
 				var difference := building_max_health(building) - old_max
 				building["health"] = maxf(1.0, float(building["health"]) + difference)
-				building["xp_damage_left"] = maxf(0.0, float(building["xp_damage_left"]) + difference)
 			"hire_woodcutter":
 				if not forestry.spawn(self, cell, key):
 					continue
@@ -921,7 +925,6 @@ func _step_development() -> void:
 				building["level"] += 1
 				var bonus := float(definition.get("upgrade_health", 0.0))
 				building["health"] += bonus
-				building["xp_damage_left"] += bonus
 		upgrades.erase(cell)
 
 
@@ -1093,8 +1096,12 @@ func inside_outpost(point: Vector2) -> bool:
 	return point.distance_squared_to(outpost_center()) <= radius * radius
 
 
-func shop_unlock_level(shop: String) -> int:
-	return int(hunter_outpost["shops"].get(shop, {}).get("requires", 1))
+func shop_unlock_level(tier: int) -> int:
+	return int(hunter_outpost["tier_levels"][str(tier)])
+
+
+func item_tier(definition: Dictionary) -> int:
+	return int(definition.get("tier", 1))
 
 
 func shop_in_range(shop: String) -> bool:
@@ -1141,7 +1148,7 @@ func item_buy_error(item: String, slot: int = -1) -> String:
 		return "Собирается из компонентов"
 	if not shop_in_range(definition["shop"]):
 		return "Подойди к нужной лавке"
-	var level := shop_unlock_level(definition["shop"])
+	var level := shop_unlock_level(item_tier(definition))
 	if hero.level < level:
 		return "Требуется уровень %d" % level
 	if hunter_inventory.has(item) and not definition.has("consume"):
@@ -1203,9 +1210,8 @@ func hunter_max_health() -> float:
 
 func hunter_attack_speed() -> float:
 	var hunter: Unit = units[2]
-	var slow := hunter.effect("frost", tick) * (1.0 - clampf(_inventory_bonus("slow_resist"), 0.0, 1.0))
 	var base := float(hunter.definition["attacks_per_second"]) + _inventory_bonus("attack_speed_bonus") + hero.bonus("attack_speed")
-	return maxf(0.1, base * (1.0 + hunter.effect("berserk", tick) - clampf(slow, 0.0, 0.8)))
+	return maxf(0.1, base * (1.0 + hunter.effect("berserk", tick) - hunter_slow()))
 
 
 func hunter_attack_power() -> float:
@@ -1217,7 +1223,7 @@ func hunter_attack_power() -> float:
 
 func hunter_regeneration() -> float:
 	var hunter: Unit = units[2]
-	var rate := float(hunter.definition["regeneration_per_second"]) + _inventory_bonus("regeneration_bonus") + hunter.effect("regrowth", tick) * hunter_max_health()
+	var rate := float(hunter.definition["regeneration_per_second"]) + hero.bonus("regeneration") + _inventory_bonus("regeneration_bonus") + hunter.effect("regrowth", tick) * hunter_max_health()
 	return rate * (0.45 if hunter.has_effect("poison", tick) else 1.0)
 
 
@@ -1448,7 +1454,7 @@ func _hit_crew_member(id: int, damage: float, attacker: int = 2) -> void:
 	var dealt := minf(worker.health, damage)
 	worker.health -= dealt
 	if attacker == 2:
-		_reward_damage_gold(dealt)
+		_reward_hunter_damage(dealt)
 	if worker.health <= 0.0:
 		if warband.fighters.has(id):
 			warband.fighters.erase(id)
@@ -1460,9 +1466,10 @@ func _hit_crew_member(id: int, damage: float, attacker: int = 2) -> void:
 			hunter_attack.clear()
 
 
-func _reward_damage_gold(dealt: float) -> void:
+func _reward_hunter_damage(dealt: float) -> void:
 	if dealt <= 0.0:
 		return
+	hero.earn(dealt * float(content["hero"]["damage_xp_per_health"]))
 	_damage_gold += dealt * float(content["hunter_damage_gold_multiplier"])
 	var earned := floori(_damage_gold + 0.000001)
 	if earned <= 0:
@@ -1479,7 +1486,7 @@ func _hit_elf(player_id: int, damage: float) -> void:
 		return
 	var dealt := minf(target.health, damage * (1.0 - target.effect("shield", tick)))
 	target.health -= dealt
-	_reward_damage_gold(dealt)
+	_reward_hunter_damage(dealt)
 	var hunter: Unit = units[2]
 	if hunter.health > 0.0:
 		hunter.health = minf(hunter_max_health(), hunter.health + dealt * (hero.passive("lifesteal") + _inventory_bonus("lifesteal")))
@@ -1497,10 +1504,7 @@ func _hit_structure(anchor: Vector2i, damage: float, magical: bool = false) -> v
 		mitigation = 1.0 - (1.0 - mitigation) * (1.0 - float(building["shield_power"]))
 	var dealt := minf(float(building["health"]), damage * (1.0 - mitigation))
 	building["health"] -= dealt
-	var xp_damage := minf(dealt, float(building["xp_damage_left"]))
-	building["xp_damage_left"] -= xp_damage
-	hero.earn(xp_damage * float(content["hero"]["structure_xp_per_health"]))
-	_reward_damage_gold(dealt)
+	_reward_hunter_damage(dealt)
 	alerts[anchor] = {"point": hunter_building_point(anchor, building["kind"]), "until": tick + _ticks(3.5), "kind": "attack"}
 	if float(building["health"]) > 0.00001:
 		return
@@ -1712,8 +1716,24 @@ func hunter_building_point(anchor: Vector2i, kind: String) -> Vector2:
 	return Rect2(_building_area(anchor, kind)).get_center()
 
 
-func _spend_stat(hunter: Unit, stat: String) -> bool:
-	if not hero.spend_stat(stat):
+func stat_upgrade_cost() -> int:
+	return int(content["hero"]["stat_upgrade_gold"])
+
+
+func stat_purchase_error(stat: String) -> String:
+	if not hunt_started() or not winner.is_empty() or units[2].health <= 0.0 or not hero.rules["stats"].has(stat):
+		return "Улучшение недоступно"
+	if gold[2] < stat_upgrade_cost():
+		return "Не хватает золота"
+	return ""
+
+
+func _spend_stat(hunter: Unit, stat: String, paid: bool) -> bool:
+	if paid:
+		if not stat_purchase_error(stat).is_empty() or not hero.raise_stat(stat):
+			return false
+		gold[2] -= stat_upgrade_cost()
+	elif not hero.spend_stat(stat):
 		return false
 	if stat == "health":
 		hunter.health += float(content["hero"]["stats"][stat])
@@ -1835,6 +1855,9 @@ func craft_error(item: String) -> String:
 		return "Нет рецепта"
 	if not shop_in_range(definition["shop"]):
 		return "Подойди к лавке"
+	var level := shop_unlock_level(item_tier(definition))
+	if hero.level < level:
+		return "Требуется уровень %d" % level
 	if hunter_inventory.has(item):
 		return "Артефакт уже в сумке"
 	if gold[2] < int(definition["cost"]):

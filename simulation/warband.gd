@@ -53,6 +53,9 @@ func group_order(state, owner: int, command: Dictionary) -> bool:
 		if visited.has(id):
 			continue
 		visited[id] = true
+		if intent == "dismiss" and owner != 2 and state.forestry.dismiss(owner, id):
+			did_order = true
+			continue
 		var member: Dictionary = fighters.get(id, {})
 		var is_fighter := not member.is_empty()
 		if not is_fighter:

@@ -2,9 +2,14 @@ extends RefCounted
 
 static func plan(state, owner: int, cell: Vector2i, action: String, key: String, projected: bool = false) -> Dictionary:
 	var building: Dictionary = state.buildings.get(cell, {})
-	if building.get("owner") != owner or (owner == 2 and action != "hire_wolf"):
+	if building.get("owner") != owner:
 		return {"error": "Выбери своё сооружение"}
 	var kind: String = building["kind"]
+	if owner == 2:
+		if kind != "hunter_camp" or action not in ["hire_wolf", "upgrade_building"]:
+			return {"error": "Выбери крепость тролля"}
+		if not state.hunt_started():
+			return {"error": "Доступно после начала охоты"}
 	var level := int(building["level"])
 	var pending: Array = state.building_orders.get(cell, []) if projected else []
 	var running: Dictionary = state.upgrades.get(cell, {}) if projected else {}

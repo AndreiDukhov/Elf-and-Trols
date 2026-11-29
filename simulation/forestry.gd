@@ -26,6 +26,13 @@ func remove_mill(mill: Vector2i) -> void:
 			remove_worker(id)
 
 
+func dismiss(owner: int, id: int) -> bool:
+	if workers.get(id, {}).get("owner") != owner:
+		return false
+	remove_worker(id)
+	return true
+
+
 func remove_worker(id: int) -> void:
 	_release_tree(workers[id])
 	workers.erase(id)

@@ -196,7 +196,7 @@ anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -422.0
+offset_left = -464.0
 offset_top = -132.0
 offset_right = -290.0
 offset_bottom = -15.0
@@ -280,7 +280,7 @@ text = "Навыки"
 focus_mode = 0
 
 [node name="Stats" type="Button" parent="HUD/Development"]
-text = "Очки"
+text = "Характеристики"
 focus_mode = 0
 
 [node name="Tactics" type="PanelContainer" parent="HUD"]

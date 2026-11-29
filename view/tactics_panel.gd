@@ -11,17 +11,18 @@ var player: int = 1
 var mode: String = ""
 var anchor := Vector2i(-1, -1)
 var title: Label
+var stat_switch: Button
 var grid: GridContainer
 var choices: Dictionary = {}
 
 const TITLES := {
-	"build": "Строительство", "skills": "Способности", "stats": "Характеристики",
+	"build": "Строительство", "skills": "Способности", "stats": "Характеристики", "stat_shop": "Характеристики",
 	"research": "Исследовательский центр", "elf_shop": "Лавка эльфов",
 	"specialize": "Специализация башни", "engineers": "Казарма инженеров", "woodcutters": "Наём лесорубов", "infantry": "Наём пехоты", "wolves": "Наём волков", "champions": "Призыв героя"
 }
 const STAT_LABELS := {
 	"power": "Сила атаки", "health": "Максимум ХП", "armor": "Броня", "mana": "Максимум маны",
-	"attack_speed": "Темп атаки", "magic_power": "Магическая сила",
+	"attack_speed": "Темп атаки", "regeneration": "Регенерация ХП", "move_speed": "Скорость движения", "magic_power": "Магическая сила",
 	"magic_resist": "Сопротивление магии", "mana_regeneration": "Регенерация маны"
 }
 
@@ -38,6 +39,10 @@ func configure(simulation: MatchState) -> void:
 	title.add_theme_font_size_override("font_size", 19)
 	StoneSkin.title(title)
 	header.add_child(title)
+	stat_switch = Button.new()
+	stat_switch.focus_mode = Control.FOCUS_NONE
+	stat_switch.pressed.connect(_switch_stat_mode)
+	header.add_child(stat_switch)
 	var close := Button.new()
 	close.text = "×"
 	close.focus_mode = Control.FOCUS_NONE
@@ -78,7 +83,7 @@ func open_panel(next_mode: String, player_id: int, building_anchor: Vector2i = V
 			data = state.content["buildings"]
 		"skills":
 			data = state.content["hero"]["abilities"] if player == 2 else state.content["elf_abilities"]
-		"stats":
+		"stats", "stat_shop":
 			data = state.content["hero"]["stats"]
 		"research":
 			data = state.content["research"]
@@ -167,8 +172,12 @@ func refresh() -> void:
 		heading = "Нужен погибший игрок-союзник"
 	if mode == "skills" and player == 2:
 		heading += "   ·   очки %d" % state.hero.ability_points
+	stat_switch.visible = mode in ["stats", "stat_shop"]
 	if mode == "stats":
-		heading += "   ·   очки %d" % state.hero.stat_points
+		heading += " · %d очк." % state.hero.stat_points
+		stat_switch.text = "За золото"
+	elif mode == "stat_shop":
+		stat_switch.text = "За очки"
 	title.text = heading
 	for id: String in choices:
 		var button: Button = choices[id]
@@ -194,9 +203,21 @@ func refresh() -> void:
 				button.modulate = Color.WHITE if available else Color("#98a9a3")
 			"skills":
 				_update_ability_button(button, key, id.begins_with("+"))
-			"stats":
-				button.text = "%s\n+%s" % [STAT_LABELS[key], state.content["hero"]["stats"][key]]
-				button.disabled = state.hero.stat_points <= 0
+			"stats", "stat_shop":
+				var paid := mode == "stat_shop"
+				var perk := "+%s" % state.content["hero"]["stats"][key]
+				button.text = "%s\n%s" % [STAT_LABELS[key], perk]
+				if paid:
+					var cost := state.stat_upgrade_cost()
+					button.text += " · %d зол." % cost
+					var reason := state.stat_purchase_error(key)
+					button.disabled = not reason.is_empty()
+					button.tooltip_text = "Постоянное усиление · %d зол." % cost
+					if not reason.is_empty():
+						button.tooltip_text += "\n" + reason
+				else:
+					button.disabled = state.hero.stat_points <= 0
+					button.tooltip_text = "Постоянное усиление · 1 очко уровня"
 			"research":
 				var definition: Dictionary = state.content["research"][key]
 				var rank := state.projected_research_rank(player, key)
@@ -279,6 +300,10 @@ func _update_ability_button(button: Button, key: String, learn: bool) -> void:
 	meter.max_value = full_cooldown * state.ticks_per_second
 	meter.value = cooldown
 	button.disabled = not state.ability_error(player, key).is_empty()
+
+
+func _switch_stat_mode() -> void:
+	open_panel("stat_shop" if mode == "stats" else "stats", player, anchor)
 
 
 func _choose(kind: String, key: String) -> void:
