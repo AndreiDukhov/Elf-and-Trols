@@ -2,7 +2,7 @@ extends RefCounted
 
 static func plan(state, owner: int, cell: Vector2i, action: String, key: String, projected: bool = false) -> Dictionary:
 	var building: Dictionary = state.buildings.get(cell, {})
-	if building.get("owner") != owner or owner == 2:
+	if building.get("owner") != owner or (owner == 2 and action != "hire_wolf"):
 		return {"error": "Выбери своё сооружение"}
 	var kind: String = building["kind"]
 	var level := int(building["level"])
@@ -27,12 +27,12 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 			var requirements: Dictionary = definition.get("upgrade_requirements", {}).get(str(level + 1), {})
 			if kind == "wall":
 				requirements = {"camp": ceili(float(level + 1) / 2.0)} if level >= 2 else {}
-			for required: String in requirements:
-				if state.best_building_level(owner, required) < int(requirements[required]):
-					var name: String = state.content["buildings"][required]["name"]
-					return {"error": "%s · нужен уровень %d" % [name, requirements[required]]}
+			var reason := _requirement_error(state, owner, requirements)
+			if not reason.is_empty():
+				return {"error": reason}
 			var amount := int(definition["upgrade_cost_per_level"]) * level if definition.has("upgrade_cost_per_level") else int(definition["upgrade_cost"])
-			price = {"gold": amount, "wood": 0, "crystals": 0}
+			var timber := int(definition.get("upgrade_wood_cost_per_level", 0)) * level
+			price = {"gold": amount, "wood": timber, "crystals": 0}
 			job = "upgrade"
 		"research":
 			var study: Dictionary = state.content["research"].get(key, {})
@@ -62,17 +62,51 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 			if not unlock.is_empty() and state.research_rank(owner, unlock) == 0:
 				return {"error": "Требуется исследование «%s»" % state.content["research"][unlock]["name"]}
 			price = state._price(variant)
+		"hire_infantry", "hire_wolf":
+			var wolf := action == "hire_wolf"
+			var rules: Dictionary = state.content["military"]["wolves" if wolf else "infantry"]
+			if wolf:
+				if kind != "hunter_camp" or not state.hunt_started():
+					return {"error": "Наём волков доступен в крепости после начала охоты"}
+				price = state._price(rules)
+			else:
+				var tier: Dictionary = rules["tiers"].get(key, {})
+				if kind != "barracks" or tier.is_empty():
+					return {"error": "Выбери казарму"}
+				if level < int(key):
+					return {"error": "Казарма · нужен уровень %d" % int(key)}
+				price = state._price(tier)
+			if state.army_count(owner, action, projected) >= int(rules["limit"]):
+				return {"error": "Лимит отряда: %d" % rules["limit"]}
+			duration = state._ticks(float(rules["seconds"]))
+		"hire_champion":
+			if kind != "barracks" or level < 3:
+				return {"error": "Казарма · нужен уровень 3"}
+			if not key.is_valid_int() or not state.can_recruit_champion(int(key)):
+				return {"error": "Нет погибшего союзника для возвращения"}
+			if projected and state.champion_reserved(int(key)):
+				return {"error": "Герой для этого игрока уже заказан"}
+			var rules: Dictionary = state.content["military"]["champion"]
+			price = state._price(rules)
+			duration = state._ticks(float(rules["seconds"]))
 		"hire_woodcutter":
 			if kind != "mill":
 				return {"error": "Выбери лесопилку"}
+			key = "1" if key.is_empty() else key
+			var rules: Dictionary = state.content["forestry"]
+			var tier: Dictionary = rules["tiers"].get(key, {})
+			if tier.is_empty():
+				return {"error": "Неизвестный класс лесоруба"}
+			var reason := _requirement_error(state, owner, tier.get("requires", {}))
+			if not reason.is_empty():
+				return {"error": reason}
 			var count: int = state.forestry.staff(cell)
 			if projected:
 				count += _count_jobs(pending, action) + int(running.get("job") == action)
-			var limits: Dictionary = state.content["forestry"]
-			if count >= mini(int(limits["max_slots"]), int(limits["base_slots"]) + level - 1):
+			if count >= state.forestry.capacity(state):
 				return {"error": "Все места лесорубов заняты или заказаны"}
-			duration = state._ticks(float(limits["hire_seconds"]))
-			price = {"gold": int(limits["hire_gold"]), "wood": 0, "crystals": 0}
+			duration = state._ticks(float(rules["hire_seconds"]))
+			price = state._price(tier)
 		"hire_engineer":
 			var rules: Dictionary = state.content["engineers"]
 			var tier_data: Dictionary = rules["tiers"].get(key, {})
@@ -93,6 +127,15 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 		_:
 			return {"error": "Неизвестный заказ"}
 	return {"error": "", "job": job, "key": key, "remaining": duration, "price": price, "owner": owner}
+
+
+static func _requirement_error(state, owner: int, requirements: Dictionary) -> String:
+	for kind: String in requirements:
+		var level := int(requirements[kind])
+		if state.best_building_level(owner, kind) < level:
+			var name: String = state.content["buildings"][kind]["name"]
+			return "Построй здание «%s»" % name if level == 1 else "%s · нужен уровень %d" % [name, level]
+	return ""
 
 
 static func _count_jobs(orders: Array, action: String) -> int:

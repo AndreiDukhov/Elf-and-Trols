@@ -16,6 +16,7 @@ var simulation: MatchState
 var camera: RtsCamera
 var player: int = 1
 var dragging: bool = false
+var hunter_fog: ImageTexture
 
 
 func configure(state: MatchState, map_camera: RtsCamera) -> void:
@@ -40,10 +41,7 @@ func _draw() -> void:
 	elif simulation.biome == "alpine":
 		land = Color("#77858b")
 	draw_rect(area, land)
-	var hunter: RefCounted = simulation.units[2]
-	var visible := simulation.terrain.visible_regions(hunter.position)
-	for index: int in range(simulation.terrain.sites.size()):
-		var site: Dictionary = simulation.terrain.sites[index]
+	for site: Dictionary in simulation.terrain.sites:
 		var hill: Rect2 = Rect2(site["area"])
 		var ramp: Rect2 = Rect2(site["ramp"])
 		var b := float(site["bevel"])
@@ -56,19 +54,21 @@ func _draw() -> void:
 			_pixel(Vector2(corner.x, far.y - b)), _pixel(corner + Vector2(0, b))
 		])
 		var plateau := Color("#b4bec0") if simulation.biome == "alpine" else HILL
-		draw_colored_polygon(outline, _lit(plateau, index * 2 + 1, visible))
+		draw_colored_polygon(outline, plateau)
 		outline.append(outline[0])
 		draw_polyline(outline, Color("#283831"), 1.0, true)
-		draw_rect(_map_rect(ramp), _lit(RAMP, index * 2, visible))
+		draw_rect(_map_rect(ramp), RAMP)
 
 	if player != 2:
 		_draw_unexplored()
+	elif hunter_fog != null:
+		draw_texture_rect(hunter_fog, area, false)
 	var scale_factor := area.size.x / float(simulation.size)
 	draw_arc(_pixel(simulation.outpost_center()), float(simulation.hunter_outpost["healing_radius"]) * scale_factor, 0, TAU, 24, Color("#a6d9af"), 1.2, true)
 	for cell: Vector2i in simulation.buildings:
 		var building: Dictionary = simulation.buildings[cell]
 		var point := simulation.hunter_building_point(cell, building["kind"])
-		if player == 2 and not simulation.hunter_can_see(point):
+		if player == 2 and building["owner"] != 2 and not simulation.hunter_can_see(point):
 			continue
 		if player != 2 and building["kind"] == "tree":
 			if not simulation.elf_explored.has(Vector2i(point / float(simulation.elf_fog_cell_size()))):
@@ -89,6 +89,11 @@ func _draw() -> void:
 		var engineer: RefCounted = member["unit"]
 		if (player == 2 and simulation.hunter_can_see(engineer.position)) or member["owner"] == player:
 			draw_circle(_pixel(engineer.position), 1.7, Color("#d4d4bc"))
+	for member: Dictionary in simulation.warband.fighters.values():
+		var fighter: RefCounted = member["unit"]
+		var troll_team: bool = member["owner"] == 2
+		if (player == 2 and (troll_team or simulation.hunter_can_see(fighter.position))) or (player != 2 and (not troll_team or simulation.elf_can_see(fighter.position))):
+			draw_circle(_pixel(fighter.position), 1.8, TROLL if troll_team else ALLY)
 	for id: int in simulation.units:
 		var unit: RefCounted = simulation.units[id]
 		if unit.health <= 0.0:
@@ -123,17 +128,14 @@ func _mark_building(point: Vector2, building: Dictionary, remembered: bool = fal
 		"camp":
 			color = Color("#d5d8ad")
 			width = 4.8
+		"hunter_camp":
+			color = TROLL
+			width = 5.4
 		"gate":
 			color = Color("#d9ad73") if not building["open"] else Color("#a2c4ac")
 	if remembered:
 		color = color.lerp(Color("#667783"), 0.62)
 	draw_rect(Rect2(_pixel(point) - Vector2.ONE * width * 0.5, Vector2.ONE * width), color)
-
-
-func _lit(color: Color, region: int, visible: Array[int]) -> Color:
-	if player != 2 or visible.has(region):
-		return color
-	return color.darkened(0.33 if simulation.hunter_explored.has(region) else 0.66)
 
 
 func _draw_camera() -> void:

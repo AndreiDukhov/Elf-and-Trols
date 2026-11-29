@@ -9,9 +9,8 @@ var _claims: Dictionary = {}
 var _next_id: int = 1
 
 
-func capacity(state, mill: Dictionary) -> int:
-	var rules: Dictionary = state.content["forestry"]
-	return mini(int(rules["max_slots"]), int(rules["base_slots"]) + int(mill["level"]) - 1)
+func capacity(state) -> int:
+	return int(state.content["forestry"]["slots"])
 
 
 func staff(mill: Vector2i) -> int:
@@ -71,22 +70,17 @@ func step(state) -> void:
 			state._forest_changed = true
 
 
-func spawn(state, cell: Vector2i) -> bool:
+func spawn(state, cell: Vector2i, rank: String) -> bool:
 	var rules: Dictionary = state.content["forestry"]
+	var tier: Dictionary = rules["tiers"][rank]
 	var unit: Unit = state.spawn_crew_unit(cell, float(rules["worker_speed"]), float(rules["worker_health"]))
 	if unit == null:
 		return false
 	workers[_next_id] = {"unit": unit, "mill": cell, "owner": state.buildings[cell]["owner"],
+		"tier": int(rank), "capacity": int(tier["load"]), "chop_rate": int(tier["chop_per_second"]),
 		"tree": NONE, "load": 0, "progress": 0, "retry": 0, "scan": 0, "returning": false}
 	_next_id += 1
 	return true
-
-
-func delivery_amount(state, mill: Dictionary, load_size: int) -> int:
-	var extra := int(state.content["buildings"]["mill"]["delivery_bonus"])
-	var maximum := float(state.content["forestry"]["load"])
-	var bonus := (int(mill["level"]) - 1) * extra * load_size / maximum
-	return load_size + floori(bonus)
 
 
 func _step_worker(state, id: int, worker: Dictionary) -> void:
@@ -100,8 +94,7 @@ func _step_worker(state, id: int, worker: Dictionary) -> void:
 	var tree: Vector2i = worker["tree"]
 	if worker["returning"]:
 		if state._beside_construction(unit.position, home):
-			var amount := delivery_amount(state, state.buildings[mill], int(worker["load"]))
-			state.record_income(mill, int(worker["owner"]), "wood", amount)
+			state.record_income(mill, int(worker["owner"]), "wood", int(worker["load"]))
 			worker["load"] = 0
 			worker["returning"] = false
 		elif state.tick >= int(worker["retry"]):
@@ -112,12 +105,13 @@ func _step_worker(state, id: int, worker: Dictionary) -> void:
 		_release_tree(worker)
 		tree = NONE
 	if tree == NONE:
-		if int(worker["load"]) > 0:
-			worker["returning"] = true
-			worker["retry"] = state.tick
-		elif state.tick >= int(worker["retry"]):
-			_find_tree(state, id, worker, Rect2(home).get_center(), float(rules["work_radius"]))
-			worker["retry"] = state.tick + state.ticks_per_second
+		if state.tick >= int(worker["retry"]):
+			if _find_tree(state, id, worker, Rect2(home).get_center(), float(rules["work_radius"])):
+				worker["retry"] = state.tick + state.ticks_per_second
+			elif int(worker["load"]) > 0:
+				worker["returning"] = true
+			else:
+				worker["retry"] = state.tick + state.ticks_per_second
 		return
 	var target := Rect2i(tree, Vector2i.ONE)
 	if not state._beside_construction(unit.position, target):
@@ -126,19 +120,19 @@ func _step_worker(state, id: int, worker: Dictionary) -> void:
 		return
 	if unit.position != unit.previous_position:
 		return
-	worker["progress"] += int(rules["chop_per_second"])
-	var amount := mini(int(worker["progress"]) / int(state.ticks_per_second), int(rules["load"]) - int(worker["load"]))
+	worker["progress"] += int(worker["chop_rate"])
+	var amount := mini(int(worker["progress"]) / int(state.ticks_per_second), int(worker["capacity"]) - int(worker["load"]))
 	if amount <= 0:
 		return
 	worker["progress"] %= int(state.ticks_per_second)
 	worker["load"] += take_wood(state, tree, amount)
-	if worker["load"] >= rules["load"] or not state.buildings.has(tree):
+	if worker["load"] >= worker["capacity"] or not state.buildings.has(tree):
 		_release_tree(worker)
-		worker["returning"] = true
+		worker["returning"] = worker["load"] >= worker["capacity"]
 		worker["retry"] = state.tick
 
 
-func _find_tree(state, id: int, worker: Dictionary, center: Vector2, radius: float) -> void:
+func _find_tree(state, id: int, worker: Dictionary, center: Vector2, radius: float) -> bool:
 	var unit: Unit = worker["unit"]
 	var candidates: Array[Vector2i] = []
 	for cell: Vector2i in state.terrain.tree_cells:
@@ -151,7 +145,7 @@ func _find_tree(state, id: int, worker: Dictionary, center: Vector2, radius: flo
 		var right := unit.position.distance_squared_to(Vector2(b))
 		return a.x < b.x or (a.x == b.x and a.y < b.y) if left == right else left < right)
 	if candidates.is_empty():
-		return
+		return false
 	var first := int(worker["scan"]) % candidates.size()
 	var attempts := mini(6, candidates.size())
 	for offset: int in range(attempts):
@@ -160,5 +154,6 @@ func _find_tree(state, id: int, worker: Dictionary, center: Vector2, radius: flo
 			_claims[cell] = id
 			worker["tree"] = cell
 			worker["scan"] = 0
-			return
+			return true
 	worker["scan"] = (first + attempts) % candidates.size()
+	return false

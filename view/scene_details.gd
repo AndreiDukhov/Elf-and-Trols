@@ -128,6 +128,60 @@ static func animate_unit(rig: Node3D, movement: Vector2, work_direction: Vector2
 		torso.rotation.x = lerpf(0.23, -0.16, swing)
 
 
+static func arm_elf(rig: Node3D, heavy: bool) -> void:
+	var torso: Node3D = rig.get_meta("torso")
+	var arms: Array = rig.get_meta("elbows")
+	var hand: Node3D = arms[1]
+	_box(hand, Vector3(0, -0.14, -0.22), Vector3(0.055, 0.047, 0.32), TRIM)
+	var tip := _frustum(hand, Vector3(0, -0.14, -0.40), 0.005, 0.031, 0.09, TRIM)
+	tip.rotation.x = -PI * 0.5
+	_box(hand, Vector3(0, -0.14, -0.13), Vector3(0.12, 0.06, 0.05), COPPER)
+	var shield := _frustum(arms[0], Vector3(-0.10, -0.11, -0.05), 0.13, 0.135, 0.035, METAL, 8)
+	shield.rotation.z = PI * 0.5
+	if heavy:
+		_box(torso, Vector3(0, 0.14, -0.12), Vector3(0.34, 0.21, 0.10), TRIM)
+		_box(torso, Vector3(0, 0.18, -0.183), Vector3(0.08, 0.11, 0.022), COPPER)
+
+
+static func make_wolf(parent: Node3D) -> Node3D:
+	var rig := Node3D.new()
+	parent.add_child(rig)
+	var fur := Color("#685b55")
+	_ellipsoid(rig, Vector3(0, 0.52, 0.06), Vector3(0.47, 0.43, 0.91), fur)
+	_ellipsoid(rig, Vector3(0, 0.61, -0.27), Vector3(0.48, 0.48, 0.46), fur.lightened(0.12))
+	_ellipsoid(rig, Vector3(0, 0.69, -0.57), Vector3(0.35, 0.32, 0.42), fur.darkened(0.14))
+	_ellipsoid(rig, Vector3(0, 0.61, -0.76), Vector3(0.23, 0.17, 0.39), fur.darkened(0.23))
+	for side: float in [-1.0, 1.0]:
+		var ear := _frustum(rig, Vector3(side * 0.105, 0.87, -0.47), 0.005, 0.078, 0.22, fur.darkened(0.25), 4)
+		ear.rotation.z = -side * 0.22
+		_box(rig, Vector3(side * 0.12, 0.72, -0.704), Vector3(0.059, 0.041, 0.032), Color("#f2bd70"))
+	var tail := _ellipsoid(rig, Vector3(0, 0.36, 0.59), Vector3(0.16, 0.21, 0.56), fur.darkened(0.21))
+	tail.rotation.x = 0.62
+	var legs: Array[Node3D] = []
+	for z: float in [-0.28, 0.32]:
+		for x: float in [-0.14, 0.14]:
+			var leg := Node3D.new()
+			rig.add_child(leg)
+			leg.position = Vector3(x, 0.49, z)
+			_frustum(leg, Vector3(0, -0.20, 0.025), 0.073, 0.044, 0.43, fur.darkened(0.26), 6)
+			_ellipsoid(leg, Vector3(0, -0.43, -0.035), Vector3(0.16, 0.12, 0.20), fur.darkened(0.34))
+			legs.append(leg)
+	rig.set_meta("wolf_legs", legs)
+	return rig
+
+
+static func animate_wolf(rig: Node3D, movement: Vector2, facing: Vector2, tick: float, swing_tick: int) -> void:
+	var attack := maxf(0.0, 1.0 - (tick - swing_tick) * 0.16)
+	var direction := facing if attack > 0.0 else movement
+	if not direction.is_zero_approx():
+		rig.rotation.y = atan2(-direction.x, -direction.y)
+	rig.rotation.x = -attack * 0.22
+	var gait := sin(tick * 0.87) * 0.62 if movement.length_squared() > 0.0001 else 0.0
+	var legs: Array = rig.get_meta("wolf_legs")
+	for i: int in range(4):
+		legs[i].rotation.x = gait if i == 0 or i == 3 else -gait
+
+
 static func _ellipsoid(parent: Node3D, position: Vector3, axes: Vector3, color: Color) -> MeshInstance3D:
 	var shape := SphereMesh.new()
 	shape.radius = 0.5
@@ -191,8 +245,21 @@ static func make_building(parent: Node3D, kind: String, size: Vector3, color: Co
 			for index: int in range(3):
 				_box(parent, Vector3((index - 1) * width * 0.35, 1.30, depth * 0.63), Vector3(width * 0.25, 0.19, 0.09), color)
 			_box(parent, Vector3(0, 0.69, depth * 0.40), Vector3(width * 1.04, 0.12, depth * 0.30), COPPER.darkened(0.23))
-		"repair":
+		"repair", "barracks":
 			_make_engineer_barracks(parent, size, level)
+			if kind == "barracks":
+				_box(parent, Vector3(0, height * 0.93, depth * 0.48), Vector3(width * 0.29, 0.69, 0.08), Color("#586f9a"))
+		"hunter_camp":
+			_box(parent, Vector3(0, 0.23, 0), Vector3(width, 0.43, depth), METAL)
+			_box(parent, Vector3(0, 1.10, 0), Vector3(width * 0.86, 1.69, depth * 0.84), STONE.darkened(0.18))
+			_box(parent, Vector3(0, 2.06, 0), Vector3(width * 0.96, 0.35, depth * 0.94), TRIM.darkened(0.24))
+			for x: float in [-0.37, 0.37]:
+				for z: float in [-0.37, 0.37]:
+					var spire := _frustum(parent, Vector3(x*width, 2.54, z*depth), 0.02, 0.47, 0.98, TIMBER, 5)
+					spire.rotation.y = x + z
+			_box(parent, Vector3(0, 0.87, depth * 0.44), Vector3(0.93, 1.49, 0.18), TIMBER)
+			for x: float in [-0.71, 0.71]:
+				_box(parent, Vector3(x, 2.02, depth * 0.44), Vector3(0.31, 1.12, 0.08), Color("#a24f37"))
 		"mine", "mill", "crystal":
 			_box(parent, Vector3(0, 0.10, 0), Vector3(width, 0.20, depth), STONE)
 			match kind:

@@ -17,7 +17,7 @@ var choices: Dictionary = {}
 const TITLES := {
 	"build": "Строительство", "skills": "Способности", "stats": "Характеристики",
 	"research": "Исследовательский центр", "elf_shop": "Лавка эльфов",
-	"specialize": "Специализация башни", "engineers": "Казарма инженеров"
+	"specialize": "Специализация башни", "engineers": "Казарма инженеров", "woodcutters": "Наём лесорубов", "infantry": "Наём пехоты", "wolves": "Наём волков", "champions": "Призыв героя"
 }
 const STAT_LABELS := {
 	"power": "Сила атаки", "health": "Максимум ХП", "armor": "Броня", "mana": "Максимум маны",
@@ -86,11 +86,21 @@ func open_panel(next_mode: String, player_id: int, building_anchor: Vector2i = V
 			data = state.content["elf_supplies"]
 		"engineers":
 			data = state.content["engineers"]["tiers"]
+		"woodcutters":
+			data = state.content["forestry"]["tiers"]
+		"infantry":
+			data = state.content["military"]["infantry"]["tiers"]
+		"wolves":
+			data = {"wolf": state.content["military"]["wolves"]}
+		"champions":
+			for id: int in state.units:
+				if id != player and id != 2 and not state._bots.has(id):
+					data[str(id)] = true
 		"specialize":
 			data = state.content["buildings"]
 	var ordered := data.keys()
 	if mode == "build":
-		for key: String in ["tower", "gate", "wall", "camp"]:
+		for key: String in ["wall", "tower", "gate", "camp"]:
 			ordered.erase(key)
 			ordered.push_front(key)
 	for key: String in ordered:
@@ -146,13 +156,15 @@ func _add_choice(key: String, learn: bool) -> void:
 
 
 func refresh() -> void:
-	if mode in ["research", "engineers", "specialize", "elf_shop"] and anchor.x >= 0 and not state.buildings.has(anchor):
+	if mode in ["research", "engineers", "specialize", "elf_shop", "woodcutters", "infantry", "wolves", "champions"] and anchor.x >= 0 and not state.buildings.has(anchor):
 		close_panel()
 	if mode == "specialize" and anchor.x >= 0 and state.building_at(anchor).get("kind") != "tower":
 		close_panel()
 	if mode.is_empty():
 		return
 	var heading: String = TITLES[mode]
+	if mode == "champions" and choices.is_empty():
+		heading = "Нужен погибший игрок-союзник"
 	if mode == "skills" and player == 2:
 		heading += "   ·   очки %d" % state.hero.ability_points
 	if mode == "stats":
@@ -200,6 +212,20 @@ func refresh() -> void:
 				var description := "%s\nБазовые параметры · %.1f урона, %.1f кл., %.2f с между выстрелами." % [
 					variant["description"], variant["damage"], variant["range"], variant["shot_interval"]]
 				_job_button(button, variant["name"], description, "specialize", key)
+			"infantry", "wolves":
+				var data: Dictionary = state.content["military"]["wolves"] if mode == "wolves" else state.content["military"]["infantry"]["tiers"][key]
+				var name := str(data["name"]) if mode == "wolves" else "%s · Т%s" % [data["name"], key]
+				var description := "%d ХП · %d урона за удар · %.1f кл./с" % [data["health"], data["damage"], data["speed"]]
+				_job_button(button, name, description, "hire_wolf" if mode == "wolves" else "hire_infantry", key)
+			"champions":
+				var description := "Погибший эльф вернётся героем и сам будет им управлять."
+				_job_button(button, "Игрок %s" % key, description, "hire_champion", key)
+			"woodcutters":
+				var tier: Dictionary = state.content["forestry"]["tiers"][key]
+				var description := "Груз до %d древесины · рубит %d ед./с.\nДревесина поступает при доставке на лесопилку." % [
+					tier["load"], tier["chop_per_second"]]
+				var name := "%s · %d др. за рейс" % [tier["name"], tier["load"]]
+				_job_button(button, name, description, "hire_woodcutter", key)
 			"engineers":
 				var tier: Dictionary = state.content["engineers"]["tiers"][key]
 				var description := "%d ХП · Ремонт +%d ХП за такт.\nПКМ по повреждённому зданию — чинить. Delete — распустить выбранного." % [tier["health"], tier["repair"]]

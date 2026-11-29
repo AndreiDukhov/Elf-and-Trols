@@ -100,8 +100,18 @@ func _peer_changed(_peer_id: int) -> void:
 
 func _peer_left(peer_id: int) -> void:
 	preferences.erase(peer_id)
-	if hosting and not playing:
+	if not hosting:
+		return
+	if playing and seats.has(peer_id):
+		_seat_left.rpc(int(seats[peer_id]))
+	elif not playing:
 		_announce_preferences.call_deferred()
+
+
+@rpc("authority", "call_local", "reliable")
+func _seat_left(player: int) -> void:
+	if state != null:
+		state.disconnected[player] = true
 
 
 func _connected() -> void:

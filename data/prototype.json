@@ -64,32 +64,48 @@
       }
     }
   },
-  "simulation": {"ticks_per_second": 20, "starting_builder_gold": 100, "starting_builder_wood": 0, "preparation_seconds": 35, "midgame_seconds": 120, "endgame_seconds": 330, "upgrade_seconds": 3, "repair_interval": 1, "repair_gold": 1, "repair_amount": 12, "elf_fog_cell_size": 4, "elf_sight": 10, "building_sight": 7, "construction_seconds": 2, "gate_repair_range": 1.25, "gate_repair_per_second": 12, "wood_per_second": 5, "bot_action_interval_seconds": 1},
+  "simulation": {"ticks_per_second": 20, "starting_builder_gold": 100, "starting_builder_wood": 0, "preparation_seconds": 35, "midgame_seconds": 120, "endgame_seconds": 330, "upgrade_seconds": 3, "repair_interval": 1, "repair_gold": 1, "repair_amount": 12, "elf_fog_cell_size": 4, "elf_sight": 10, "hunter_sight": 15, "elf_mana": 60, "elf_mana_per_second": 2.5, "building_sight": 7, "construction_seconds": 2, "gate_repair_range": 1.25, "gate_repair_per_second": 12, "wood_per_second": 2, "bot_action_interval_seconds": 1},
   "units": {
+    "champion": {"name": "Герой эльфов", "size": 1, "speed": 5.6, "health": 540, "damage": 62, "interval": 0.85, "reach": 1.15, "model": ""},
     "builder": {"name": "Эльф", "size": 1, "speed": 5.0, "health": 100, "spawn_offset": [-12, 0], "model": "res://models/builder.glb"},
     "hunter": {"name": "Тролль", "size": 2, "speed": 5.0, "health": 500, "regeneration_per_second": 2, "attack_damage": 20, "attacks_per_second": 1.0, "attack_windup_fraction": 0.35, "fortification_damage_multiplier": 0.4, "armor": 0, "armor_scale": 100, "attack_range": 2.25, "spawn_offset": [0, -1], "model": "res://models/hunter.glb"}
   },
   "buildings": {
-    "wall": {"description": "Перекрывает проход. Улучшения повышают прочность и броню.", "name": "Стена", "size": 2, "wood_cost": 3, "max_level": 6, "tiers": ["Деревянная", "Укреплённая", "Каменная", "Стальная", "Рунная", "Зачарованная"], "health": 100, "armor": 0, "armor_scale": 100, "cost": 10, "upgrade_cost": 20, "upgrade_health": 50, "upgrade_armor": 12, "magic_resistance": [0.0, 0.0, 0.08, 0.12, 0.20, 0.30], "model": "res://models/wall.glb"},
-    "gate": {"description": "Шестиклеточное заграждение. Выделите ворота, чтобы поднять или опустить их.", "name": "Ворота", "size": 2, "depth": 6, "cost": 20, "health": 300, "armor": 15, "upgrade_cost_per_level": 30, "upgrade_health": 85, "upgrade_armor": 9, "max_level": 15, "upgrade_requirements": {"6": {"camp": 2, "wall": 3}, "11": {"camp": 3, "wall": 5}}, "model": "res://models/gate.glb"},
-    "tower": {"description": "Быстро стреляет по троллю в радиусе действия.", "name": "Стреловая башня", "size": 1, "wood_cost": 5, "damage": 8, "shot_interval": 1.0, "health": 125, "upgrade_cost": 50, "upgrade_health": 50, "cost": 50, "damage_per_second": 8, "range": 6, "model": "res://models/tower.glb"},
-    "mine": {"description": "Автоматически добывает золото. Улучшения увеличивают доход.", "name": "Золотая шахта", "upgrade_requirements": {"3": {"camp": 2}, "5": {"camp": 3}}, "size": 2, "health": 125, "cost": 45, "wood_cost": 5, "resource": "gold", "income": 3, "upgrade_income": 2, "upgrade_cost_per_level": 40, "upgrade_health": 35, "model": ""},
-    "mill": {"description": "Распиливает заготовленную древесину и позволяет нанимать лесорубов. Рабочие рубят ближайшие доступные деревья и доставляют брёвна на лесопилку.", "name": "Лесопилка", "upgrade_requirements": {"3": {"camp": 2}, "5": {"camp": 3}}, "size": 2, "health": 120, "cost": 30, "delivery_bonus": 3, "upgrade_cost_per_level": 30, "upgrade_health": 30, "model": ""},
+    "wall": {"description": "Дополнительное укрепление на две клетки в ширину. Улучшения повышают прочность и броню.", "name": "Стена", "size": 2, "max_level": 6, "tiers": ["Деревянная", "Укреплённая", "Каменная", "Стальная", "Рунная", "Зачарованная"], "health": 100, "armor": 0, "armor_scale": 100, "cost": 10, "upgrade_cost": 20, "upgrade_health": 50, "upgrade_armor": 12, "magic_resistance": [0.0, 0.0, 0.08, 0.12, 0.20, 0.30], "model": "res://models/wall.glb"},
+    "gate": {"description": "Перекрывают вход на холм и открывают улучшения ратуши и казармы. Выдели ворота, чтобы поднять или опустить их.", "name": "Ворота", "size": 2, "depth": 6, "cost": 20, "health": 300, "armor": 15, "upgrade_cost_per_level": 30, "upgrade_health": 85, "upgrade_armor": 9, "max_level": 15, "upgrade_requirements": {"6": {"camp": 2}, "11": {"camp": 3}}, "model": "res://models/gate.glb"},
+    "tower": {"description": "Быстро стреляет по троллю в радиусе действия.", "name": "Стреловая башня", "size": 1, "damage": 8, "shot_interval": 1.0, "health": 125, "upgrade_cost": 50, "upgrade_health": 50, "cost": 50, "damage_per_second": 8, "range": 6, "model": "res://models/tower.glb"},
+    "mine": {"description": "Автоматически добывает золото. Улучшения увеличивают доход.", "name": "Золотая шахта", "tech": 2, "upgrade_requirements": {"3": {"camp": 2}, "5": {"camp": 3}}, "size": 2, "health": 125, "cost": 45, "wood_cost": 80, "resource": "gold", "income": 3, "upgrade_income": 2, "upgrade_cost_per_level": 40, "upgrade_wood_cost_per_level": 60, "upgrade_health": 35, "model": ""},
+    "mill": {"description": "Нанимает лесорубов Т1–Т3. Рабочие рубят ближайшие доступные деревья и приносят груз на лесопилку.", "name": "Лесопилка", "size": 2, "health": 120, "cost": 30, "model": ""},
     "crystal": {"description": "Производит кристаллы для магической и ядовитой башен.", "name": "Кристальный карьер", "size": 2, "health": 125, "cost": 100, "wood_cost": 25, "tech": 3, "resource": "crystals", "income": 1, "upgrade_income": 1, "upgrade_cost_per_level": 65, "model": ""},
     "cannon": {"specialization": true, "description": "Редкие залпы с высоким физическим уроном.", "name": "Пушечная башня", "size": 1, "health": 150, "cost": 80, "wood_cost": 15, "tech": 2, "damage": 34, "shot_interval": 2.2, "range": 7, "upgrade_cost_per_level": 45, "upgrade_health": 50, "model": ""},
     "frost": {"specialization": true, "description": "Выстрелы замедляют движение и атаки тролля.", "name": "Ледяная башня", "size": 1, "health": 125, "cost": 85, "wood_cost": 15, "tech": 2, "damage": 10, "shot_interval": 1.3, "range": 6, "effect": "frost", "effect_seconds": 1.5, "effect_power": 0.28, "upgrade_cost_per_level": 45, "upgrade_health": 40, "model": ""},
     "fire": {"specialization": true, "description": "Выстрелы поджигают тролля и наносят периодический урон.", "name": "Огненная башня", "size": 1, "health": 125, "cost": 85, "wood_cost": 18, "tech": 2, "damage": 9, "shot_interval": 1.1, "range": 6, "effect": "burn", "effect_seconds": 2.5, "effect_power": 8, "upgrade_cost_per_level": 45, "upgrade_health": 40, "model": ""},
     "arcane": {"specialization": true, "research_key": "arcane_unlock", "description": "Наносит магический урон и сжигает ману.", "name": "Магическая башня", "size": 1, "health": 130, "cost": 120, "wood_cost": 30, "crystal_cost": 12, "tech": 3, "damage": 18, "shot_interval": 1.25, "range": 7, "effect": "mana_burn", "effect_power": 9, "upgrade_cost_per_level": 55, "upgrade_health": 45, "model": ""},
     "poison": {"specialization": true, "research_key": "poison_unlock", "description": "Накладывает яд и ослабляет восстановление здоровья.", "name": "Ядовитая башня", "size": 1, "health": 125, "cost": 110, "wood_cost": 24, "crystal_cost": 8, "tech": 3, "damage": 7, "shot_interval": 1.2, "range": 6, "effect": "poison", "effect_seconds": 3, "effect_power": 5, "upgrade_cost_per_level": 50, "upgrade_health": 40, "model": ""},
-    "repair": {"description": "Нанимает инженеров, которые подходят к зданиям и чинят их. Каждый уровень казармы открывает следующий тир.", "name": "Казарма инженеров", "size": 2, "health": 150, "cost": 70, "wood_cost": 12, "tech": 2, "max_level": 3, "upgrade_cost_per_level": 55, "upgrade_health": 40, "upgrade_requirements": {"2": {"camp": 2, "wall": 2}, "3": {"camp": 3, "research": 2}}, "model": ""},
+    "barracks": {"description": "Нанимает ополченцев, солдат и тяжёлых солдат. На Т3 можно призвать героя для погибшего союзника.", "name": "Казарма", "size": 2, "health": 220, "cost": 80, "max_level": 3, "upgrade_cost_per_level": 70, "upgrade_wood_cost_per_level": 20, "upgrade_health": 65, "upgrade_requirements": {"2": {"camp": 2}, "3": {"camp": 3}}, "model": ""},
+    "hunter_camp": {"description": "Крепость тролля. Если эльфы её разрушат, они победят.", "name": "Крепость тролля", "size": 4, "health": 5500, "armor": 40, "model": ""},
+    "repair": {"description": "Нанимает инженеров, которые подходят к зданиям и чинят их. Каждый уровень казармы открывает следующий тир.", "name": "Казарма инженеров", "size": 2, "health": 150, "cost": 70, "wood_cost": 12, "tech": 2, "max_level": 3, "upgrade_cost_per_level": 55, "upgrade_health": 40, "upgrade_requirements": {"2": {"camp": 2, "gate": 2}, "3": {"camp": 3, "research": 2}}, "model": ""},
     "watch": {"description": "Увеличивает радиус обнаружения тролля.", "name": "Обсерватория", "size": 1, "health": 115, "cost": 55, "wood_cost": 8, "tech": 2, "sight": 16, "upgrade_cost_per_level": 35, "upgrade_health": 35, "model": ""},
     "research": {"description": "Открывает исследования для всей базы: от брони до дохода.", "name": "Исследовательский центр", "max_level": 3, "upgrade_requirements": {"3": {"camp": 3}}, "size": 2, "health": 150, "cost": 80, "wood_cost": 15, "tech": 2, "upgrade_cost_per_level": 45, "upgrade_health": 40, "model": ""},
     "elf_shop": {"description": "Продаёт эльфу зелья и снаряжение для защиты и ремонта.", "name": "Лавка эльфов", "size": 1, "health": 100, "cost": 60, "wood_cost": 10, "tech": 2, "upgrade_cost_per_level": 30, "upgrade_health": 30, "model": ""},
     "shop": {"name": "Лавка", "size": 1, "model": "res://models/hunter_shop.glb"},
     "tree": {"name": "Дерево", "size": 1, "wood": 30, "regrow_seconds": 12, "model": "res://models/tree.glb"},
-    "camp": {"description": "Главное здание эльфа. Даёт золото и открывает следующие технологии.", "name": "Ратуша", "upgrade_requirements": {"3": {"wall": 3}}, "cost": 0, "size": 2, "health": 250, "max_level": 3, "upgrade_health": 100, "income_per_second": 2, "upgrade_cost_per_level": 100, "upgrade_income": 2, "model": "res://models/camp.glb"}
+    "camp": {"description": "Даёт золото и открывает новые технологии. Для второго и третьего уровней нужны свои ворота соответствующего уровня.", "name": "Ратуша", "upgrade_requirements": {"2": {"gate": 2}, "3": {"gate": 3}}, "cost": 0, "size": 2, "health": 250, "max_level": 3, "upgrade_health": 100, "income_per_second": 2, "upgrade_cost_per_level": 100, "upgrade_income": 2, "model": "res://models/camp.glb"}
   },
-  "forestry": {"hire_gold": 25, "hire_seconds": 3, "base_slots": 2, "max_slots": 5, "worker_health": 45, "worker_speed": 4.8, "chop_per_second": 6, "load": 18, "work_radius": 32},
+  "military": {
+    "infantry": {"limit": 5, "seconds": 4, "tiers": {
+      "1": {"name": "Ополченец", "cost": 45, "health": 90, "speed": 4.5, "damage": 12, "interval": 1.2, "reach": 1.05},
+      "2": {"name": "Солдат", "cost": 85, "wood_cost": 15, "health": 155, "speed": 4.6, "damage": 23, "interval": 1.05, "reach": 1.1},
+      "3": {"name": "Тяжёлый солдат", "cost": 145, "wood_cost": 35, "health": 250, "speed": 4.1, "damage": 42, "interval": 1.15, "reach": 1.2}
+    }},
+    "wolves": {"name": "Волк", "limit": 2, "seconds": 6, "cost": 550, "health": 210, "speed": 7.2, "damage": 28, "interval": 0.9, "reach": 1.1},
+    "champion": {"cost": 850, "wood_cost": 160, "crystal_cost": 20, "seconds": 10}
+  },
+  "forestry": {"hire_seconds": 3, "slots": 2, "worker_health": 45, "worker_speed": 4.8, "work_radius": 32, "tiers": {
+    "1": {"name": "Лесоруб Т1", "cost": 25, "load": 18, "chop_per_second": 3},
+    "2": {"name": "Лесоруб Т2", "cost": 50, "wood_cost": 8, "load": 28, "chop_per_second": 4, "requires": {"camp": 2}},
+    "3": {"name": "Лесоруб Т3", "cost": 80, "wood_cost": 15, "load": 42, "chop_per_second": 5, "requires": {"research": 1}}
+  }},
   "engineers": {"limit": 3, "seconds": 4, "tiers": {
     "1": {"name": "Инженер T1", "cost": 45, "health": 65, "speed": 4.5, "repair": 14},
     "2": {"name": "Инженер T2", "cost": 85, "wood_cost": 15, "health": 90, "speed": 4.7, "repair": 25},
@@ -119,12 +135,12 @@
     }
   },
   "elf_abilities": {
-    "hasten": {"description": "Ускоряет строительство и модернизацию.", "name": "Ускоренное строительство", "key": "Q", "target": "self", "mana": 20, "cooldown": 24, "duration": 8, "power": 2},
-    "hide": {"description": "Скрывает эльфа до строительства, ремонта или применения другого навыка.", "name": "Невидимость", "key": "W", "target": "self", "mana": 24, "cooldown": 24, "duration": 8},
-    "escape": {"description": "Временно увеличивает скорость эльфа.", "name": "Побег", "key": "E", "target": "self", "mana": 18, "cooldown": 17, "duration": 4, "power": 2.5},
-    "teleport": {"description": "Мгновенно переносит эльфа к указанной точке. Если она далеко, переносит в её сторону на максимально возможную дальность.", "name": "Блинк", "key": "R", "target": "point", "mana": 32, "cooldown": 26, "range": 10},
-    "shield": {"description": "Временно снижает урон по эльфу или выбранному союзному сооружению.", "name": "Магический щит", "key": "T", "target": "ally", "mana": 24, "cooldown": 18, "duration": 5, "power": 0.45},
-    "emergency": {"description": "Мгновенно восстанавливает прочность выбранного сооружения.", "name": "Аварийный ремонт", "key": "Y", "target": "ally", "mana": 26, "cooldown": 21, "range": 4, "power": 42}
+    "hasten": {"description": "Ускоряет строительство и модернизацию.", "name": "Ускоренное строительство", "key": "Q", "target": "self", "mana": 20, "cooldown": 24, "duration": 10, "power": 2.6},
+    "hide": {"description": "Скрывает эльфа до строительства, ремонта или применения другого навыка.", "name": "Невидимость", "key": "W", "target": "self", "mana": 24, "cooldown": 24, "duration": 11},
+    "escape": {"description": "Временно увеличивает скорость эльфа.", "name": "Побег", "key": "E", "target": "self", "mana": 18, "cooldown": 17, "duration": 5, "power": 3.4},
+    "teleport": {"description": "Мгновенно переносит эльфа к указанной точке. Если она далеко, переносит в её сторону на максимально возможную дальность.", "name": "Блинк", "key": "R", "target": "point", "mana": 32, "cooldown": 26, "range": 13},
+    "shield": {"description": "Временно снижает урон по эльфу или выбранному союзному сооружению.", "name": "Магический щит", "key": "T", "target": "ally", "mana": 24, "cooldown": 18, "duration": 7, "power": 0.60},
+    "emergency": {"description": "Мгновенно восстанавливает прочность выбранного сооружения.", "name": "Аварийный ремонт", "key": "Y", "target": "ally", "mana": 26, "cooldown": 21, "range": 5, "power": 72}
   },
   "elf_supplies": {
     "heal": {"name": "Лечебное зелье", "cost": 18, "power": 40},

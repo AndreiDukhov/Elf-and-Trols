@@ -76,6 +76,15 @@ var upgrade_button: Button
 var gate_button: Button
 var selected_building: StaticBody3D
 var selected_engineer: int = 0
+var selected_squad := PackedInt32Array()
+var squad_rings: Dictionary = {}
+var selection_box: Panel
+var selection_start := Vector2.ZERO
+var selecting: bool = false
+var selection_additive: bool = false
+var selection_baseline := PackedInt32Array()
+var selection_had_main: bool = false
+var spectator: bool = false
 var tower_hint: PanelContainer
 var tower_hint_text: Label
 var _next_hover_check: int = 0
@@ -94,6 +103,15 @@ func _ready() -> void:
 		card.add_theme_stylebox_override("panel", StoneSkin.panel(12))
 	StoneSkin.title(info)
 	_create_tower_hint()
+	selection_box = Panel.new()
+	selection_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var box_style := StyleBoxFlat.new()
+	box_style.bg_color = Color(0.91, 0.81, 0.44, 0.10)
+	box_style.border_color = Color("#ead389")
+	box_style.set_border_width_all(1)
+	selection_box.add_theme_stylebox_override("panel", box_style)
+	$HUD.add_child(selection_box)
+	selection_box.hide()
 	ui_sounds = MatchSounds.new()
 	combat_sounds = MatchSounds.new()
 	add_child(ui_sounds)
@@ -164,6 +182,11 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if settings.visible:
 		return
+	if selecting and event is InputEventMouseMotion:
+		_show_selection_box(event.position)
+	elif selecting and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		_finish_selection(event.position)
+		get_viewport().set_input_as_handled()
 	if not build_action.is_empty() and event is InputEventMouseButton:
 		if event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 			_cancel_build()
@@ -183,7 +206,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_update_ghost()
 			return
 		var ability := _hotkey_ability(key)
-		if not ability.is_empty():
+		if not ability.is_empty() and (selected_squad.is_empty() or selected_player == active_player):
 			_begin_ability(ability, event.shift_pressed)
 			return
 		match event.keycode:
@@ -208,7 +231,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_8:
 				_toggle_selected_gate()
 			KEY_DELETE:
-				if selected_engineer != 0 and _send_command({"type": "dismiss_engineer", "engineer": selected_engineer}):
+				if not selected_squad.is_empty():
+					_send_command({"type":"group_order", "members": selected_squad, "intent":"dismiss"})
+				elif selected_engineer != 0 and _send_command({"type": "dismiss_engineer", "engineer": selected_engineer}):
 					selected_engineer = 0
 					selected_player = active_player
 			KEY_TAB:
@@ -216,6 +241,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					return
 				_cancel_build()
 				active_player = 3 - active_player
+				selected_squad.clear()
 				selected_engineer = 0
 				trade.close_shop()
 				tactics.close_panel()
@@ -240,6 +266,11 @@ func _unhandled_input(event: InputEvent) -> void:
 					_cancel_build()
 					return
 				trade.close_shop()
+				if not selected_squad.is_empty():
+					selected_squad.clear()
+					selected_engineer = 0
+					selected_player = active_player
+					return
 				if selected_engineer != 0:
 					selected_engineer = 0
 					selected_player = active_player
@@ -261,12 +292,90 @@ func _unhandled_input(event: InputEvent) -> void:
 				_confirm_build(event.position, event.shift_pressed)
 			return
 		if event.button_index == MOUSE_BUTTON_LEFT:
+			selecting = true
+			selection_start = event.position
+			selection_additive = event.shift_pressed
+			selection_baseline = selected_squad.duplicate()
+			selection_had_main = selected_player == active_player
 			_pick(event.position)
+			if event.shift_pressed and selected_building == null:
+				for id: int in selection_baseline:
+					if not selected_squad.has(id):
+						selected_squad.append(id)
+				if selection_had_main:
+					selected_player = active_player
 		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			if selected_engineer != 0:
+			if not selected_squad.is_empty():
+				_order_group(event.position)
+			elif selected_engineer != 0:
 				_issue_engineer_order(event.position)
-			elif selected_player == active_player:
+			if selected_player == active_player:
 				_issue_order(event.position, event.shift_pressed)
+
+
+func _show_selection_box(end: Vector2) -> void:
+	var bounds := Rect2(selection_start, end - selection_start).abs()
+	selection_box.position = bounds.position
+	selection_box.size = bounds.size
+	selection_box.visible = bounds.size.length() >= 7.0
+
+
+func _finish_selection(end: Vector2) -> void:
+	selecting = false
+	selection_box.hide()
+	var bounds := Rect2(selection_start, end - selection_start).abs()
+	if bounds.size.length() < 7.0:
+		return
+	_select_group(bounds, selection_additive)
+
+
+func _select_group(bounds: Rect2, additive: bool = false) -> void:
+	selected_squad = selection_baseline.duplicate() if additive else PackedInt32Array()
+	selected_player = active_player if additive and selection_had_main else 0
+	selected_engineer = 0
+	selected_building = null
+	tactics.close_panel()
+	var own_body: StaticBody3D = bodies.get(active_player)
+	if own_body != null and _inside_selection(bounds, own_body):
+		selected_player = active_player
+	for id: int in worker_bodies:
+		if not simulation.warband.fighters.has(id) and not simulation.engineers.crew.has(id):
+			continue
+		if simulation.crew_member(id).get("owner") == active_player and not selected_squad.has(id) and _inside_selection(bounds, worker_bodies[id]):
+			selected_squad.append(id)
+
+
+func _inside_selection(bounds: Rect2, body: StaticBody3D) -> bool:
+	var center := body.global_position + Vector3.UP * 0.45
+	return body.visible and not camera.is_position_behind(center) and bounds.has_point(camera.unproject_position(center))
+
+
+func _order_group(screen: Vector2) -> void:
+	var body := _body_at(screen)
+	var command := {"type": "group_order", "members": selected_squad, "intent": "attack"}
+	if body != null:
+		if body.has_meta("anchor"):
+			var cell: Vector2i = body.get_meta("anchor")
+			var building := simulation.building_at(cell)
+			var owner := int(building.get("owner", 0))
+			if owner > 0 and ((owner == 2) != (active_player == 2) or (active_player != 2 and float(building["health"]) < simulation.building_max_health(building))):
+				command["cell"] = cell
+		elif body.has_meta("worker_id"):
+			var id := int(body.get_meta("worker_id"))
+			var owner := int(simulation.crew_member(id).get("owner", 0))
+			if owner > 0 and (owner == 2) != (active_player == 2):
+				command["target_worker"] = id
+		elif body.has_meta("player_id"):
+			var player := int(body.get_meta("player_id"))
+			if (player == 2) != (active_player == 2):
+				command["target_player"] = player
+	if command.size() == 3:
+		var point: Variant = terrain_view.ray_point(camera, screen)
+		if not point is Vector3:
+			return
+		command["intent"] = "move"
+		command["target"] = Vector2(point.x, point.z)
+	$HUD/Status.text = "Приказ отдан" if _send_command(command) else "Цель недоступна"
 
 
 func _create_tower_hint() -> void:
@@ -353,16 +462,28 @@ func _issue_order(screen: Vector2, queued: bool = false) -> void:
 			var accepted := _send_command({"type": "gather_wood", "cell": cell}, queued)
 			$HUD/Status.text = "" if accepted else "К дереву нет подхода"
 			return
+	if simulation.warband.champions.has(active_player) and body != null:
+		var target := {}
+		if body.has_meta("player_id") and int(body.get_meta("player_id")) == 2:
+			target["target_player"] = 2
+		elif body.has_meta("worker_id") and simulation.crew_member(int(body.get_meta("worker_id"))).get("owner") == 2:
+			target["target_worker"] = body.get_meta("worker_id")
+		elif body.has_meta("anchor") and simulation.building_at(body.get_meta("anchor")).get("owner") == 2:
+			target["cell"] = body.get_meta("anchor")
+		if not target.is_empty():
+			target["type"] = "attack"
+			_send_command(target, queued)
+			return
 	if active_player == 2:
 		if body != null:
 			if _interact_with_shop(body, true, queued):
 				return
 			var command := {"type": "attack"}
-			if body.has_meta("anchor"):
+			if body.has_meta("anchor") and simulation.building_at(body.get_meta("anchor")).get("owner") != active_player:
 				command["cell"] = body.get_meta("anchor")
-			elif body.has_meta("worker_id"):
+			elif body.has_meta("worker_id") and simulation.crew_member(body.get_meta("worker_id")).get("owner") != active_player:
 				command["target_worker"] = body.get_meta("worker_id")
-			elif int(body.get_meta("player_id")) != active_player:
+			elif body.has_meta("player_id") and int(body.get_meta("player_id")) != active_player:
 				command["target_player"] = body.get_meta("player_id")
 			if command.size() > 1:
 				var accepted := _send_command(command, queued)
@@ -397,9 +518,10 @@ func _pick(screen: Vector2) -> void:
 	if active_player == 2 and body != null and _interact_with_shop(body, false):
 		return
 	selected_player = 0
+	selected_squad.clear()
 	selected_engineer = 0
 	selected_building = null
-	if tactics.mode in ["research", "elf_shop", "build", "specialize", "engineers"]:
+	if tactics.mode in ["research", "elf_shop", "build", "specialize", "engineers", "woodcutters", "infantry", "champions", "wolves"]:
 		tactics.close_panel()
 	if body == null:
 		return
@@ -408,9 +530,10 @@ func _pick(screen: Vector2) -> void:
 		var id := int(body.get_meta("worker_id"))
 		var worker := simulation.crew_member(id)
 		if worker.get("owner") == active_player:
-			if id < 0:
-				selected_engineer = id
-				$HUD/Status.text = "ПКМ — приказ инженеру · Delete — распустить"
+			if id < 0 or simulation.warband.fighters.has(id):
+				selected_squad.append(id)
+				selected_engineer = id if id < 0 else 0
+				$HUD/Status.text = "ПКМ — приказ отряду"
 			else:
 				selected_building = building_bodies.get(worker["mill"])
 		return
@@ -484,18 +607,28 @@ func _toggle_grid() -> void:
 
 func _make_units() -> void:
 	for player_id: int in simulation.units:
-		var unit: Unit = simulation.units[player_id]
-		var capsule := CapsuleMesh.new()
-		capsule.radius = float(unit.size) * 0.4
-		capsule.height = float(unit.size) * 1.25
-		var shape := CapsuleShape3D.new()
-		shape.radius = capsule.radius
-		shape.height = capsule.height
-		var color := Color("#ec8761") if player_id == 2 else Color("#73d5be")
-		var body := _add_body(shape, capsule, _material(color), unit.definition, capsule.height * 0.5, "hunter" if player_id == 2 else "builder")
-		body.set_meta("player_id", player_id)
-		_add_health_bar(body, float(unit.size) * 0.8, capsule.height + 0.25)
-		bodies[player_id] = body
+		_make_unit(player_id)
+
+
+func _make_unit(player_id: int) -> void:
+	var unit: Unit = simulation.units[player_id]
+	var champion := simulation.warband.champions.has(player_id)
+	var capsule := CapsuleMesh.new()
+	capsule.radius = float(unit.size) * 0.4
+	capsule.height = 1.68 if champion else float(unit.size) * 1.25
+	var shape := CapsuleShape3D.new()
+	shape.radius = capsule.radius
+	shape.height = capsule.height
+	var color := Color("#ec8761") if player_id == 2 else Color("#73d5be")
+	if champion:
+		color = Color("#dccb82")
+	var body := _add_body(shape, capsule, _material(color), unit.definition, capsule.height * 0.5, "hunter" if player_id == 2 else "builder")
+	body.set_meta("player_id", player_id)
+	body.set_meta("champion", champion)
+	if champion and body.has_meta("rig"):
+		SceneDetails.arm_elf(body.get_meta("rig"), true)
+	_add_health_bar(body, float(unit.size) * 0.8, capsule.height + 0.25)
+	bodies[player_id] = body
 
 
 func _add_body(shape: Shape3D, fallback: Mesh, material: Material, definition: Dictionary, center_y: float, kind: String, level: int = 1) -> StaticBody3D:
@@ -533,7 +666,34 @@ func _make_indicators() -> void:
 
 func _refresh_view(alpha: float) -> void:
 	_refresh_building_bodies()
-	_refresh_forestry(alpha)
+	_refresh_crew(alpha)
+	var was_spectator := spectator
+	spectator = simulation.units[active_player].health <= 0.0
+	if spectator and not was_spectator:
+		selecting = false
+		selection_box.hide()
+		aimed_order = ""
+		aimed_ability = ""
+		selected_squad.clear()
+		selected_building = null
+		tactics.close_panel()
+		_cancel_build()
+		$HUD/Status.text = "Наблюдатель · союзник может призвать героя из казармы Т3"
+	elif was_spectator and not spectator:
+		selected_player = active_player
+		selected_building = null
+		camera.set_focus(simulation.units[active_player].position)
+		$HUD/Status.text = "Герой эльфов вернулся в бой"
+	for player: int in simulation.units:
+		if simulation.units[player].health <= 0.0:
+			continue
+		var existing: StaticBody3D = bodies.get(player)
+		if existing != null and existing.get_meta("champion") != simulation.warband.champions.has(player):
+			remove_child(existing)
+			existing.queue_free()
+			bodies.erase(player)
+		if not bodies.has(player):
+			_make_unit(player)
 	_refresh_construction()
 	for player_id: int in bodies.keys():
 		var unit: Unit = simulation.units[player_id]
@@ -562,6 +722,8 @@ func _refresh_view(alpha: float) -> void:
 				if cell is Vector2i and simulation.buildings.has(cell):
 					work_direction = simulation.hunter_building_point(cell, simulation.buildings[cell]["kind"]) - unit.position
 			SceneDetails.animate_unit(rig, unit.position - unit.previous_position, work_direction, simulation.tick + alpha)
+			if simulation.warband.champions.has(player_id):
+				_animate_fighter(rig, simulation.warband.champions[player_id], alpha)
 			if player_id == 2:
 				var phase := simulation.hunter_swing_phase(alpha)
 				if phase >= 0.0:
@@ -598,7 +760,8 @@ func _refresh_view(alpha: float) -> void:
 	var building: Dictionary = {}
 	if selected_building != null:
 		building = simulation.building_at(selected_building.get_meta("anchor"))
-	hunter_hud.refresh(active_player, selected_player, simulation.winner.is_empty() and active.health > 0.0, building)
+	hunter_hud.refresh(active_player, selected_player, simulation.winner.is_empty() and active.health > 0.0, building,
+		not selected_squad.is_empty() and selected_player != active_player)
 	_update_selection_layout(troll_view)
 	if not simulation.winner.is_empty() and not $HUD/Result.visible:
 		_cancel_build()
@@ -611,10 +774,26 @@ func _refresh_view(alpha: float) -> void:
 
 
 func _refresh_selection() -> void:
+	_refresh_squad_rings()
 	if selected_engineer != 0 and not simulation.engineers.crew.has(selected_engineer):
 		selected_engineer = 0
 		selected_player = active_player
 	ring.visible = selected_player != 0 or selected_building != null or selected_engineer != 0
+	if not selected_squad.is_empty() and selected_player == 0:
+		ring.hide()
+		if selected_squad.size() == 1:
+			var id := int(selected_squad[0])
+			var member := simulation.crew_member(id)
+			var unit: Unit = member["unit"]
+			if id >= 0:
+				_set_card(unit.definition["name"], "elf" if active_player != 2 else "hunter", unit.health, unit.definition["health"],
+					"Урон %.0f · Скорость %.1f" % [unit.definition["damage"], unit.speed])
+				_draw_selection_route(unit, worker_bodies[id].position)
+				return
+			selected_engineer = id
+		else:
+			_set_card("Отряд · %d" % selected_squad.size(), "elf" if active_player != 2 else "hunter", 0, 0, "ПКМ — приказ")
+			return
 	if selected_engineer != 0:
 		var engineer: Dictionary = simulation.engineers.crew[selected_engineer]
 		var data: Dictionary = simulation.content["engineers"]["tiers"][str(engineer["tier"])]
@@ -652,6 +831,30 @@ func _refresh_selection() -> void:
 		_set_card("Нет выделения", "", 0.0, 0.0, "")
 
 
+func _refresh_squad_rings() -> void:
+	var living := PackedInt32Array()
+	for id: int in selected_squad:
+		if worker_bodies.has(id) and simulation.crew_member(id).get("owner") == active_player:
+			living.append(id)
+			var marker: MeshInstance3D = squad_rings.get(id)
+			if marker == null:
+				marker = _add_mesh(self, ring.mesh, ring.material_override)
+				squad_rings[id] = marker
+			marker.position = worker_bodies[id].position + Vector3.UP * 0.05
+	for id: int in squad_rings.keys():
+		if not living.has(id):
+			squad_rings[id].queue_free()
+			squad_rings.erase(id)
+	selected_squad = living
+
+
+func _animate_fighter(rig: Node3D, member: Dictionary, alpha: float) -> void:
+	var age := simulation.tick + alpha - int(member["swing"])
+	if age >= 9.0:
+		return
+	SceneDetails.animate_swing(rig, member["facing"], clampf((age + 2.5) / 9.0, 0.0, 1.0), 0.28)
+
+
 func _draw_selection_route(unit: Unit, origin: Vector3) -> void:
 	var offset := Vector3.UP * 0.07
 	var points := PackedVector3Array([origin + offset])
@@ -668,17 +871,22 @@ func _draw_selection_route(unit: Unit, origin: Vector3) -> void:
 	route_mesh.surface_end()
 
 
-func _refresh_forestry(alpha: float) -> void:
+func _refresh_crew(alpha: float) -> void:
 	for id: int in worker_bodies.keys():
 		if simulation.crew_member(id).is_empty():
 			worker_bodies[id].queue_free()
 			worker_bodies.erase(id)
 	var crew := simulation.forestry.workers.duplicate()
 	crew.merge(simulation.engineers.crew)
+	crew.merge(simulation.warband.fighters)
 	for id: int in crew:
 		var worker: Dictionary = crew[id]
 		var engineer := id < 0
-		var tint := Color("#b0adad").lerp(Color("#bba35c"), float(worker.get("tier", 0)) * 0.26) if engineer else Color("#ce9a59")
+		var fighter := simulation.warband.fighters.has(id)
+		var wolf: bool = worker.get("kind") == "wolf"
+		var tier := int(worker.get("tier", 1))
+		var unit: Unit = worker["unit"]
+		var tint := Color("#b0adad").lerp(Color("#bba35c"), tier * 0.26) if engineer else Color("#ce9a59").lerp(Color("#9f5937"), (tier - 1) * 0.36)
 		var body: StaticBody3D = worker_bodies.get(id)
 		if body == null:
 			body = StaticBody3D.new()
@@ -691,15 +899,23 @@ func _refresh_forestry(alpha: float) -> void:
 			collider.position.y = 0.54
 			body.add_child(collider)
 			body.set_meta("worker_id", id)
-			var new_rig := SceneDetails.make_unit(body, 1.13 if engineer else 1.05, tint, false)
+			if fighter:
+				tint = Color("#7f99bd").lerp(Color("#dccb82"), (tier - 1) * 0.3)
+			var height := 1.16 + tier * 0.08 if fighter else (1.13 if engineer else 1.05)
+			var new_rig := SceneDetails.make_wolf(body) if wolf else SceneDetails.make_unit(body, height, tint, false)
 			body.set_meta("rig", new_rig)
-			if not engineer:
+			if fighter and not wolf:
+				SceneDetails.arm_elf(new_rig, tier == 3)
+			if not engineer and not fighter:
 				body.set_meta("cargo", SceneDetails.make_lumber_load(new_rig))
 			_add_health_bar(body, 0.6, 1.17)
 			worker_bodies[id] = body
-		var unit: Unit = worker["unit"]
 		body.position = _world(unit.previous_position.lerp(unit.position, alpha))
-		var shown := active_player != 2 or simulation.hunter_can_see(unit.position)
+		var shown: bool
+		if wolf:
+			shown = active_player == 2 or simulation.elf_can_see(unit.position)
+		else:
+			shown = active_player != 2 or simulation.hunter_can_see(unit.position)
 		_set_body_visibility(body, shown)
 		if not shown:
 			continue
@@ -710,6 +926,8 @@ func _refresh_forestry(alpha: float) -> void:
 			if worker["working"] and simulation.buildings.has(target):
 				direction = simulation.hunter_building_point(target, simulation.buildings[target]["kind"]) - unit.position
 			full_health = float(simulation.content["engineers"]["tiers"][str(worker["tier"])]["health"])
+		elif fighter:
+			full_health = float(unit.definition["health"])
 		else:
 			var target: Vector2i = worker["tree"]
 			if target != Vector2i(-1, -1) and unit.path.is_empty():
@@ -717,8 +935,13 @@ func _refresh_forestry(alpha: float) -> void:
 			var cargo: Node3D = body.get_meta("cargo")
 			cargo.visible = bool(worker["returning"]) and int(worker["load"]) > 0
 			full_health = float(simulation.content["forestry"]["worker_health"])
-		SceneDetails.animate_unit(body.get_meta("rig"), unit.position - unit.previous_position, direction, simulation.tick + alpha)
-		_update_health_bar(body, unit.health, full_health, id == selected_engineer)
+		if wolf:
+			SceneDetails.animate_wolf(body.get_meta("rig"), unit.position - unit.previous_position, worker["facing"], simulation.tick + alpha, int(worker["swing"]))
+		else:
+			SceneDetails.animate_unit(body.get_meta("rig"), unit.position - unit.previous_position, direction, simulation.tick + alpha)
+			if fighter:
+				_animate_fighter(body.get_meta("rig"), worker, alpha)
+		_update_health_bar(body, unit.health, full_health, id == selected_engineer or selected_squad.has(id))
 	for cell: Vector2i in stump_bodies.keys():
 		if not simulation.forestry.stumps.has(cell) or not simulation.building_at(cell).is_empty():
 			stump_bodies[cell].queue_free()
@@ -751,12 +974,14 @@ func _show_building_card() -> void:
 		_set_card(definition["name"], kind, 0.0, 0.0, "Древесина %d\nПКМ — добывать" % int(building["wood"]))
 		return
 	var stats := "Уровень %d" % int(building["level"])
-	if kind == "mill":
-		_refresh_mill_hire(anchor)
-		var full_load := int(simulation.content["forestry"]["load"])
-		stats += "\nЛесорубы %d/%d · +%d др. за полный груз" % [
-			simulation.forestry.staff(anchor), simulation.forestry.capacity(simulation, building),
-			simulation.forestry.delivery_amount(simulation, building, full_load)]
+	if kind == "barracks":
+		stats += "\nПехота %d/%d" % [simulation.army_count(int(building["owner"]), "hire_infantry", true), simulation.content["military"]["infantry"]["limit"]]
+	elif kind == "hunter_camp":
+		stats = "Броня %.0f · разрушение приносит эльфам победу" % simulation.building_armor(building)
+		if active_player == 2:
+			stats += "\nВолки %d/%d" % [simulation.army_count(2, "hire_wolf", true), simulation.content["military"]["wolves"]["limit"]]
+	elif kind == "mill":
+		stats = "Лесорубы %d/%d" % [simulation.forestry.staff(anchor), simulation.forestry.capacity(simulation)]
 	elif kind == "repair":
 		stats += "\nИнженеры %d/3 · доступен T%d" % [simulation.engineer_count(int(building["owner"]), true), building["level"]]
 	var job: Dictionary = simulation.upgrades.get(anchor, {})
@@ -770,10 +995,12 @@ func _show_building_card() -> void:
 	if not job.is_empty():
 		var time := float(job["remaining"]) / simulation.ticks_per_second
 		stats += "   ·   %.1f с" % time if time > 0.0 else "   ·   Выход занят"
-	elif simulation.upgrade_cost(active_player, anchor) >= 0:
-		stats += "   ·   След. уровень %d з." % simulation.upgrade_cost(active_player, anchor)
-	elif kind == "wall" and building["owner"] == active_player and int(building["level"]) < 6:
-		stats += "   ·   Ратуша %d ур." % ceili((float(building["level"]) + 1.0) * 0.5)
+	elif building["owner"] == active_player and kind != "hunter_camp":
+		var upgrade := simulation.building_order_info(active_player, anchor, "upgrade_building")
+		if upgrade["error"].is_empty():
+			stats += "   ·   След. уровень %s" % _upgrade_price_text(upgrade["price"])
+		elif kind == "wall" and int(building["level"]) < 6:
+			stats += "   ·   Ратуша %d ур." % ceili((float(building["level"]) + 1.0) * 0.5)
 	match kind:
 		"wall":
 			var armor := simulation.building_armor(building)
@@ -797,17 +1024,6 @@ func _show_building_card() -> void:
 	elif kind == "watch":
 		stats += "\nОбнаружение %.0f кл." % simulation.watch_sight(building)
 	_set_card(definition["name"], _structure_icon(kind), float(building["health"]), simulation.building_max_health(building), stats)
-
-
-func _refresh_mill_hire(anchor: Vector2i) -> void:
-	var button: Button = hunter_hud.building_actions["hire_woodcutter"]
-	var price := int(simulation.content["forestry"]["hire_gold"])
-	var job := simulation.building_order_info(active_player, anchor, "hire_woodcutter")
-	button.text = "Нанять лесоруба · %d з." % price
-	button.disabled = not job["error"].is_empty()
-	button.tooltip_text = "Оплата за древесину поступает, когда лесоруб приносит груз."
-	if button.disabled:
-		button.tooltip_text += "\n" + job["error"]
 
 
 func _set_ring(center: Vector3, footprint: Vector2) -> void:
@@ -953,7 +1169,7 @@ func _make_building_body(cell: Vector2i, building: Dictionary, memory: bool) -> 
 
 
 func _begin_build(action: String) -> void:
-	if active_player == 2 or not simulation.winner.is_empty():
+	if active_player == 2 or not simulation.winner.is_empty() or simulation.warband.champions.has(active_player):
 		return
 	var unit: Unit = simulation.units[active_player]
 	if unit.health <= 0.0:
@@ -1062,9 +1278,10 @@ func _upgrade_presentation() -> Dictionary:
 		view["hint"] = job["error"]
 		return view
 	var definition: Dictionary = selected_building.get_meta("definition")
-	var cost := int(job["price"]["gold"])
+	var price: Dictionary = job["price"]
+	var cost := _upgrade_price_text(price)
 	var effects := PackedStringArray()
-	for pair: Array in [["upgrade_health", "ХП"], ["upgrade_armor", "брони"], ["upgrade_income", "за такт"], ["delivery_bonus", "др. за полный груз"]]:
+	for pair: Array in [["upgrade_health", "ХП"], ["upgrade_armor", "брони"], ["upgrade_income", "за такт"]]:
 		if float(definition.get(pair[0], 0.0)) > 0.0:
 			effects.append("+%d %s" % [int(definition[pair[0]]), pair[1]])
 	if definition.has("damage"):
@@ -1078,16 +1295,23 @@ func _upgrade_presentation() -> Dictionary:
 	if building["kind"] == "camp":
 		effects.append("открывает следующий технологический уровень")
 	var duration := float(simulation.upgrade_duration()) / simulation.ticks_per_second
-	view["hint"] = "%s · улучшение [4]\nЦена: %d золота   ·   %.1f с" % [
+	view["hint"] = "%s · улучшение [4]\nЦена: %s   ·   %.1f с" % [
 		definition["name"], cost, duration
 	]
 	if not effects.is_empty():
 		view["hint"] += "\n" + ", ".join(effects)
-	view["text"] = "Улучшить [4] · %d з." % cost
+	view["text"] = "Улучшить [4] · %s" % cost
 	view["disabled"] = false
-	if simulation.gold[active_player] < cost:
-		view["hint"] += "\nЗаказ будет ждать золота."
+	if not simulation._can_pay(active_player, price):
+		view["hint"] += "\nЗаказ будет ждать ресурсов."
 	return view
+
+
+func _upgrade_price_text(price: Dictionary) -> String:
+	var cost := "%d з." % price["gold"]
+	if int(price["wood"]) > 0:
+		cost += " · %d др." % price["wood"]
+	return cost
 
 
 func _upgrade_selected() -> void:
@@ -1137,18 +1361,16 @@ func _refresh_attacks(alpha: float = 0.0) -> void:
 			recoil = 1.0 - smoothstep(0.0, 5.0, phase - float(building["last_shot"]))
 		SceneDetails.animate_tower(body, target, phase, recoil)
 	attack_mesh.clear_surfaces()
-	var hunter: StaticBody3D = bodies.get(2)
-	if hunter == null:
-		return
-	var target := hunter.position + Vector3.UP * 1.25
 	var segments := PackedVector3Array()
 	for anchor: Vector2i in simulation.firing_towers:
 		var body: StaticBody3D = building_bodies.get(anchor)
-		if body != null and body.visible:
+		var target: Variant = simulation.buildings[anchor].get("shot_target")
+		if body != null and body.visible and target is Vector2:
 			segments.append(body.position + Vector3.UP * tower_mesh.size.y)
-			segments.append(target)
+			segments.append(_world(target) + Vector3.UP * 0.7)
+	var hunter: StaticBody3D = bodies.get(2)
 	var hit := simulation.hunter_hit
-	if not hit.is_empty():
+	if hunter != null and hunter.visible and not hit.is_empty():
 		var victim: StaticBody3D
 		if hit.has("cell"):
 			victim = building_bodies.get(hit["cell"])
@@ -1157,7 +1379,7 @@ func _refresh_attacks(alpha: float = 0.0) -> void:
 		else:
 			victim = bodies.get(hit["target_player"])
 		if victim != null and victim.visible:
-			segments.append(target)
+			segments.append(hunter.position + Vector3.UP * 1.25)
 			segments.append(victim.position + Vector3.UP * 0.6)
 	if segments.is_empty():
 		return
@@ -1184,7 +1406,7 @@ func _refresh_building_bodies() -> void:
 			var specialized: bool = node.get_meta("kind") != building["kind"]
 			if (specialized or level_changed) and building["owner"] == active_player:
 				ui_sounds.play_effect("upgrade")
-			if specialized or gate_changed or (level_changed and (building["kind"] in ["wall", "gate", "watch", "repair"] or simulation.content["buildings"][building["kind"]].has("damage"))):
+			if specialized or gate_changed or (level_changed and (building["kind"] in ["wall", "gate", "watch", "repair", "barracks"] or simulation.content["buildings"][building["kind"]].has("damage"))):
 				var keep_selected := node == selected_building
 				var previous_y := node.position.y
 				_sync_building(cell)
@@ -1237,15 +1459,13 @@ func _return_to_menu() -> void:
 
 
 func _refresh_visibility() -> void:
-	var hunter: Unit = simulation.units[2]
-	terrain_view.update_fog(
-		active_player == 2, simulation.terrain.visible_regions(hunter.position), simulation.hunter_explored
-	)
+	terrain_view.update_fog(active_player == 2 and simulation.hunt_started(), simulation.hunter_sight)
+	minimap.hunter_fog = terrain_view.hunter_fog_texture
 	_refresh_memory_bodies()
 	for player_id: int in bodies:
 		var body: StaticBody3D = bodies[player_id]
 		var unit: Unit = simulation.units[player_id]
-		var visible_to_player := (player_id == 2 or simulation.hunter_sees_elf(player_id)) if active_player == 2 else (player_id != 2 or simulation.elf_can_see(unit.position))
+		var visible_to_player: bool = (player_id == 2 or simulation.hunter_sees_elf(player_id)) if active_player == 2 else (player_id != 2 or simulation.elf_can_see(unit.position))
 		_set_body_visibility(body, visible_to_player)
 		if not visible_to_player and selected_player == player_id:
 			selected_player = 0
@@ -1254,7 +1474,7 @@ func _refresh_visibility() -> void:
 		var building: Dictionary = simulation.buildings[cell]
 		if body.has_meta("health"):
 			_update_health_bar(body, float(building["health"]), simulation.building_max_health(building), body == selected_building)
-		var visible_to_player := active_player != 2 or simulation.hunter_can_see(Vector2(body.position.x, body.position.z))
+		var visible_to_player: bool = active_player != 2 or building["owner"] == 2 or simulation.hunter_can_see(Vector2(body.position.x, body.position.z))
 		_set_body_visibility(body, visible_to_player)
 		if not visible_to_player and selected_building == body:
 			selected_building = null
@@ -1327,6 +1547,8 @@ func _toggle_selected_gate() -> void:
 
 
 func _open_tactics(mode: String) -> void:
+	if spectator or (not selected_squad.is_empty() and selected_player != active_player):
+		return
 	if mode == "build" and active_player == 2 or mode == "stats" and active_player != 2:
 		return
 	_cancel_build()
@@ -1356,8 +1578,9 @@ func _use_tactic(command: String, option: String) -> void:
 			_send_command({"type": "learn", "ability": option})
 		"stats":
 			_send_command({"type": "spend_stat", "stat": option})
-		"research", "elf_shop", "engineers", "specialize":
-			var action: String = {"elf_shop": "elf_purchase", "engineers": "hire_engineer"}.get(command, command)
+		"research", "elf_shop", "engineers", "specialize", "woodcutters", "infantry", "wolves", "champions":
+			var action: String = {"elf_shop": "elf_purchase", "engineers": "hire_engineer", "woodcutters": "hire_woodcutter",
+				"infantry": "hire_infantry", "wolves": "hire_wolf", "champions": "hire_champion"}.get(command, command)
 			_submit_building_job(action, tactics.anchor, option)
 	tactics.refresh()
 
@@ -1434,8 +1657,10 @@ func _refresh_game_status() -> void:
 		var seconds := ceili(float(simulation.preparation_ticks - simulation.tick) / simulation.ticks_per_second)
 		$HUD/HunterBlackout/Countdown.text = "Охота начнётся через %d с" % seconds
 	last_hunt_started = hunting
-	$HUD/Development/Build.visible = active_player != 2
-	$HUD/Development/Stats.visible = active_player == 2
+	var main_controls := not spectator and (selected_squad.is_empty() or selected_player == active_player)
+	$HUD/Development/Build.visible = main_controls and active_player != 2 and not simulation.warband.champions.has(active_player)
+	$HUD/Development/Skills.visible = main_controls
+	$HUD/Development/Stats.visible = main_controls and active_player == 2
 
 
 func _effect_summary(unit: Unit) -> String:
@@ -1456,7 +1681,7 @@ func _structure_icon(kind: String) -> String:
 	var definition: Dictionary = simulation.content["buildings"][kind]
 	if definition.has("damage"):
 		return "tower"
-	if kind in ["mine", "mill", "crystal", "repair", "research", "elf_shop"]:
+	if kind in ["mine", "mill", "crystal", "repair", "research", "elf_shop", "barracks", "hunter_camp"]:
 		return "camp"
 	if kind == "watch":
 		return "tower"
@@ -1560,7 +1785,7 @@ func _update_selection_layout(troll_view: bool) -> void:
 
 
 func _elf_panel_action(key: String) -> void:
-	if active_player == 2:
+	if active_player == 2 and key not in ["wolf_menu", "clear_building_queue"]:
 		return
 	match key:
 		"build":
@@ -1569,24 +1794,14 @@ func _elf_panel_action(key: String) -> void:
 			_upgrade_selected()
 		"gate":
 			_toggle_selected_gate()
-		"repair_selected":
-			if selected_building != null:
-				var cell: Vector2i = selected_building.get_meta("anchor")
-				_cast_tactic({"type": "repair", "cell": cell}, Input.is_key_pressed(KEY_SHIFT))
-		"hire_woodcutter":
-			if selected_building != null:
-				_submit_building_job(key, selected_building.get_meta("anchor"))
-		"research_menu", "shop_menu", "specialize_menu", "engineer_menu":
-			var menu: String = {"research_menu": "research", "shop_menu": "elf_shop",
-				"specialize_menu": "specialize", "engineer_menu": "engineers"}[key]
+		"research_menu", "shop_menu", "specialize_menu", "engineer_menu", "woodcutter_menu", "infantry_menu", "wolf_menu", "champion_menu":
+			var menu: String = {"research_menu": "research", "shop_menu": "elf_shop", "woodcutter_menu": "woodcutters",
+				"specialize_menu": "specialize", "engineer_menu": "engineers", "infantry_menu": "infantry",
+				"wolf_menu": "wolves", "champion_menu": "champions"}[key]
 			_open_tactics(menu)
 		"clear_building_queue":
 			if selected_building != null:
 				_send_command({"type": "clear_building_queue", "cell": selected_building.get_meta("anchor")})
-		"return":
-			tactics.close_panel()
-			selected_building = null
-			selected_player = active_player
 		"remove":
 			_begin_build("remove_wall")
 		_:

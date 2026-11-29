@@ -36,16 +36,16 @@ func configure(simulation: MatchState, stat_row: HBoxContainer) -> void:
 	box.add_child(building_panel)
 	_building_action("upgrade", "Улучшить [4]")
 	_building_action("gate", "Ворота [8]")
-	_building_action("repair_selected", "Ремонт")
 	_building_action("research_menu", "Исследования")
 	_building_action("specialize_menu", "Специализация")
 	_building_action("engineer_menu", "Заказать инженеров")
+	_building_action("infantry_menu", "Нанять воинов")
+	_building_action("champion_menu", "Призвать героя")
+	_building_action("wolf_menu", "Нанять волков")
 	_building_action("clear_building_queue", "Очистить очередь")
 	building_actions["clear_building_queue"].hide()
-	_building_action("hire_woodcutter", "Нанять лесоруба")
+	_building_action("woodcutter_menu", "Нанять лесорубов")
 	_building_action("shop_menu", "Открыть лавку")
-	_building_action("remove", "Снос [3]")
-	_building_action("return", "К эльфу")
 	for key: String in state.content["hero"]["abilities"]:
 		var definition := state.ability_definition(2, key)
 		abilities[key] = _ability_cell(hunter_grid, key, definition["key"], 43)
@@ -115,20 +115,30 @@ func _icon_cell(parent: GridContainer, mark: String, shortcut: String, height: i
 	return {"button": button, "icon": icon, "badge": badge}
 
 
-func refresh(player_id: int, selected_id: int, enabled: bool, building: Dictionary) -> void:
+func refresh(player_id: int, selected_id: int, enabled: bool, building: Dictionary, squad_only: bool = false) -> void:
 	visible = enabled
 	var troll := player_id == 2
-	var show_building := not troll and not building.is_empty()
+	var show_building: bool = not building.is_empty() and (not troll or building.get("kind") == "hunter_camp")
 	heading.text = state.content["buildings"][building["kind"]]["name"] if show_building else ("Способности" if troll else "Приказы и способности")
-	hunter_grid.visible = troll
-	elf_grid.visible = not troll and not show_building
+	hunter_grid.visible = troll and not show_building and not squad_only
+	elf_grid.visible = not troll and not show_building and not squad_only
+	if squad_only:
+		heading.text = "Отряд · ПКМ — приказ"
+	var hero_controls := state.warband.champions.has(player_id)
+	for key: String in ["build", "remove", "repair"]:
+		actions[key].visible = not hero_controls
 	building_panel.visible = show_building
 	if show_building:
 		_refresh_building_actions(player_id, building)
 	stats_grid.visible = selected_id != 0
 	if selected_id != 0:
+		var visible_stats := ["move", "mana", "work"]
+		if selected_id == 2:
+			visible_stats.assign(["power", "tempo", "armor", "regen", "move"])
+		elif state.warband.champions.has(selected_id):
+			visible_stats.erase("work")
 		for stat: String in stats:
-			stats[stat]["tile"].visible = stat in (["power", "tempo", "armor", "regen", "move"] if selected_id == 2 else ["move", "mana", "work"])
+			stats[stat]["tile"].visible = stat in visible_stats
 		_set_stat("move", "%.1f" % state.movement_speed(selected_id), "%.2f кл/с" % state.movement_speed(selected_id))
 		if selected_id == 2:
 			_set_stat("power", str(snappedf(state.hunter_attack_power(), 0.1)), "%.1f за удар" % state.hunter_attack_power())
@@ -136,11 +146,11 @@ func refresh(player_id: int, selected_id: int, enabled: bool, building: Dictiona
 			_set_stat("armor", "%.0f" % state.hunter_armor(), "%.0f · −%.0f%% физического урона" % [state.hunter_armor(), state.hunter_armor_reduction() * 100.0])
 			_set_stat("regen", str(snappedf(state.hunter_regeneration(), 0.1)), "%.1f ХП/с" % state.hunter_regeneration())
 		else:
-			var mana := float(state.content["hero"]["mana_per_second"])
+			var mana := float(state.content["simulation"]["elf_mana_per_second"])
 			var construction_time := float(state.construction_ticks) / state.ticks_per_second
-			_set_stat("mana", "%.0f" % mana, "%.0f маны/с" % mana)
+			_set_stat("mana", "%.1f" % mana, "%.1f маны/с" % mana)
 			_set_stat("work", "%.1f" % construction_time, "%.1f с после подхода" % construction_time)
-	if not enabled or show_building:
+	if not enabled or show_building or squad_only:
 		return
 	var cells := abilities if troll else elf_abilities
 	for key: String in cells:
@@ -165,20 +175,18 @@ func _refresh_building_actions(player_id: int, building: Dictionary) -> void:
 	var owner := int(building["owner"])
 	var kind: String = building["kind"]
 	var own := owner == player_id
-	var repair: Button = building_actions["repair_selected"]
-	repair.visible = owner > 0 and owner != 2
-	repair.disabled = float(building["health"]) >= state.building_max_health(building)
-	repair.tooltip_text = "Ремонт\nЭльф подойдёт к зданию и будет чинить его за золото."
-	building_actions["upgrade"].visible = own
+	var definition: Dictionary = state.content["buildings"][kind]
+	building_actions["upgrade"].visible = own and (definition.has("upgrade_cost") or definition.has("upgrade_cost_per_level"))
 	building_actions["gate"].visible = own and kind == "gate"
 	building_actions["research_menu"].visible = own and kind == "research"
 	building_actions["specialize_menu"].visible = own and kind == "tower"
 	building_actions["engineer_menu"].visible = own and kind == "repair"
+	building_actions["infantry_menu"].visible = own and kind == "barracks"
+	building_actions["champion_menu"].visible = own and kind == "barracks" and int(building["level"]) >= 3
+	building_actions["wolf_menu"].visible = own and kind == "hunter_camp"
 	building_actions["clear_building_queue"].hide()
-	building_actions["hire_woodcutter"].visible = own and kind == "mill"
+	building_actions["woodcutter_menu"].visible = own and kind == "mill"
 	building_actions["shop_menu"].visible = own and kind == "elf_shop"
-	building_actions["remove"].visible = own
-	building_actions["remove"].tooltip_text = "Включает режим сноса. Затем щёлкни по своему сооружению."
 
 
 func _refresh_ability(player_id: int, key: String, cell: Dictionary) -> void:

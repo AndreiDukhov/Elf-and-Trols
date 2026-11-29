@@ -1,11 +1,17 @@
 extends MeshInstance3D
 
 const Terrain = preload("res://simulation/terrain.gd")
+const HunterSight := preload("res://simulation/hunter_sight.gd")
 const ForestModels = preload("res://view/forest_models.gd")
 const TERRAIN_SHADER := preload("res://view/terrain_surface.gdshader")
 
 var terrain: Terrain
-var fog_layers: Dictionary = {}
+var hunter_fog_texture: ImageTexture
+var _fog_image: Image
+var _fog_revision: int = -1
+var _visible_last: Array = []
+const UNKNOWN := Color(0.035, 0.052, 0.075, 0.86)
+const MEMORY := Color(0.035, 0.052, 0.075, 0.49)
 var _vertices: Dictionary = {}
 var _biome: String
 var _map_material: ShaderMaterial
@@ -20,19 +26,21 @@ func configure(map_terrain: Terrain, size: int, outpost: Vector2, biome: String 
 	_map_material.set_shader_parameter("board_size", float(size))
 	_map_material.set_shader_parameter("trail_mask", _trail_texture(size, Vector2i(outpost)))
 	_map_material.set_shader_parameter("biome", maxi(0, BIOMES.find(biome)))
-	var regions: Dictionary = {}
 	const MESH_CHUNK := 32
 	for top: int in range(0, size, MESH_CHUNK):
 		for left: int in range(0, size, MESH_CHUNK):
 			var area := Rect2i(left, top, mini(MESH_CHUNK, size - left), mini(MESH_CHUNK, size - top))
-			_add_ground_chunk(area, regions)
-	_add_fog_layers(regions)
+			_add_ground_chunk(area)
+	_fog_image = Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	_fog_image.fill(UNKNOWN)
+	hunter_fog_texture = ImageTexture.create_from_image(_fog_image)
+	_map_material.set_shader_parameter("hunter_fog", hunter_fog_texture)
 	_vertices.clear()
 	_add_ground_cover(size, outpost)
 	_add_map_surroundings(size)
 
 
-func _add_ground_chunk(area: Rect2i, regions: Dictionary) -> void:
+func _add_ground_chunk(area: Rect2i) -> void:
 	var surface := ImmediateMesh.new()
 	surface.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _map_material)
 	for z: int in range(area.position.y, area.end.y):
@@ -50,10 +58,6 @@ func _add_ground_chunk(area: Rect2i, regions: Dictionary) -> void:
 				color.r += 0.12
 			var steps := 2 if curved else 1
 			_add_cell(surface, Vector2(cell), steps, color)
-			if region >= 0:
-				if not regions.has(region):
-					regions[region] = []
-				regions[region].append(Vector3i(x, z, steps))
 	surface.surface_end()
 	var chunk := MeshInstance3D.new()
 	chunk.mesh = surface
@@ -234,33 +238,21 @@ func _detail_instances(detail: Mesh, transforms: Array[Transform3D], color: Colo
 	add_child(node)
 
 
-func _add_fog_layers(regions: Dictionary) -> void:
-	for region: int in regions:
-		var fog := MeshInstance3D.new()
-		var surface := ImmediateMesh.new()
-		var material := StandardMaterial3D.new()
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		fog.material_override = material
-		fog.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		surface.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-		for cell: Vector3i in regions[region]:
-			_add_cell(surface, Vector2(cell.x, cell.y), cell.z, Color.WHITE, 0.037)
-		surface.surface_end()
-		fog.mesh = surface
-		fog.hide()
-		add_child(fog)
-		fog_layers[region] = fog
-
-
-func update_fog(enabled: bool, visible_regions: Array[int], explored: Dictionary) -> void:
-	for region: int in fog_layers:
-		var layer: MeshInstance3D = fog_layers[region]
-		layer.visible = enabled and not visible_regions.has(region)
-		if layer.visible:
-			var material: StandardMaterial3D = layer.material_override
-			material.albedo_color = Color(0.04, 0.09, 0.12, 0.36 if explored.has(region) else 0.63)
+func update_fog(enabled: bool, sight: HunterSight) -> void:
+	_map_material.set_shader_parameter("hunter_fog_enabled", enabled)
+	if not enabled or sight.revision == _fog_revision:
+		return
+	if sight.revision == _fog_revision + 1:
+		for cell: Vector2i in _visible_last:
+			_fog_image.set_pixelv(cell, MEMORY)
+	else:
+		for cell: Vector2i in sight.explored:
+			_fog_image.set_pixelv(cell, MEMORY)
+	for cell: Vector2i in sight.current:
+		_fog_image.set_pixelv(cell, Color.TRANSPARENT)
+	_visible_last = sight.current.keys()
+	_fog_revision = sight.revision
+	hunter_fog_texture.update(_fog_image)
 
 
 func _trail_texture(size: int, outpost: Vector2i) -> ImageTexture:

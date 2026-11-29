@@ -4,6 +4,8 @@ render_mode cull_disabled;
 uniform sampler2D trail_mask : filter_linear, repeat_disable;
 uniform float board_size = 112.0;
 uniform int biome = 0;
+uniform bool hunter_fog_enabled = false;
+uniform sampler2D hunter_fog : filter_linear, repeat_disable;
 
 varying vec3 world_point;
 varying vec3 world_normal;
@@ -80,6 +82,11 @@ void fragment() {
 	slate *= 0.79 + smoothstep(0.0, 2.9, world_point.y) * 0.25;
 	slate = mix(slate, grass * 0.70, (1.0 - slope) * smoothstep(0.5, 0.78, moisture) * 0.31);
 	ALBEDO = mix(turf, slate, rock_share);
+	if (hunter_fog_enabled) {
+		float fog = texture(hunter_fog, p / board_size).a;
+		ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.34, 0.46, 0.63), fog);
+		ALBEDO *= 1.0 - 0.7 * fog;
+	}
 
 	float grain_height = mix(grain * 0.025 + flecks * 0.033, layers * 0.045 + breaks * 0.033, rock_share);
 	vec3 view_dx = dFdx(VERTEX);
