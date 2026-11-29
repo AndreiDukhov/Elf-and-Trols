@@ -136,6 +136,11 @@ func step(state) -> void:
 			if state.inside_outpost(unit.position):
 				var heal := float(state.hunter_outpost["healing_per_second"]) / float(state.ticks_per_second)
 				unit.health = minf(float(unit.definition["health"]), unit.health + heal)
+		else:
+			_heal_near_hall(state, unit, "infantry_hp_per_second")
+	for member: Dictionary in champions.values():
+		var unit: Unit = member["unit"]
+		_heal_near_hall(state, unit, "champion_hp_per_second")
 	if not state.hunt_started():
 		return
 	if wolves_present:
@@ -149,6 +154,13 @@ func step(state) -> void:
 			_step_attack(state, member)
 
 
+func _heal_near_hall(state, unit: Unit, rate: String) -> void:
+	var maximum := float(unit.definition["health"])
+	if unit.health > 0.0 and unit.health < maximum and state.near_elf_hall(unit.position):
+		var heal := float(state.content["military"]["recovery"][rate]) / float(state.ticks_per_second)
+		unit.health = minf(maximum, unit.health + heal)
+
+
 func _step_attack(state, member: Dictionary) -> void:
 	var unit: Unit = member["unit"]
 	var order: Dictionary = member["order"]
@@ -158,13 +170,21 @@ func _step_attack(state, member: Dictionary) -> void:
 			return
 		member["scan_at"] = state.tick + state._ticks(0.45)
 		order = _nearby_enemy(state, owner, unit.position)
+		if (order.is_empty() or not _order_attack(state, member, order)) and owner == 2:
+			var structures: Array[Dictionary] = state.nearby_elf_structures(unit.position, 5.0)
+			order = _closest_enemy(state, owner, unit.position, structures)
+			if not order.is_empty():
+				_order_attack(state, member, order)
+		order = member["order"]
 		if order.is_empty():
 			return
-		member["order"] = order
-	if not state.combat_target_visible(owner, order):
-		member["order"] = {}
-		return
+		order["automatic"] = true
 	var area: Rect2 = state._attack_area(order)
+	if not state.combat_target_visible(owner, order) or _left_auto_range(state, unit, area, order):
+		member["order"] = {}
+		unit.destination = Vector2i(-1, -1)
+		unit.path.resize(0 if unit.position == unit.center(unit.anchor) else mini(1, unit.path.size()))
+		return
 	var reach := float(unit.definition["reach"])
 	if state._distance_to_area(unit.position, area) > reach * reach or not state._can_strike_height(unit.position, area):
 		if unit.path.is_empty() and not state._approach_target(unit, area, reach):
@@ -181,26 +201,37 @@ func _step_attack(state, member: Dictionary) -> void:
 		state.resolve_unit_attack(owner, order, float(unit.definition["damage"]))
 
 
+func _left_auto_range(state, unit: Unit, area: Rect2, order: Dictionary) -> bool:
+	return order.get("automatic", false) and (state._distance_to_area(unit.position, area) > 36.0 or not state._can_strike_height(unit.position, area))
+
+
 func _nearby_enemy(state, owner: int, point: Vector2) -> Dictionary:
 	var orders: Array[Dictionary] = []
 	if owner == 2:
 		for player: int in state.units:
 			if player != 2:
 				orders.append({"target_player": player})
+		for crew: Dictionary in [state.forestry.workers, state.engineers.crew]:
+			for id: int in crew:
+				orders.append({"target_worker": id})
 	else:
 		orders.append({"target_player": 2})
 		orders.append({"cell": state.hunter_camp})
 	for id: int in fighters:
 		if (int(fighters[id]["owner"]) == 2) != (owner == 2):
 			orders.append({"target_worker": id})
-	var nearest := 5.0 * 5.0
+	return _closest_enemy(state, owner, point, orders)
+
+
+func _closest_enemy(state, owner: int, point: Vector2, orders: Array[Dictionary]) -> Dictionary:
+	var nearest := 25.0
 	var best := {}
 	for order: Dictionary in orders:
 		var area: Rect2 = state._attack_area(order)
 		if not area.has_area():
 			continue
 		var distance: float = state._distance_to_area(point, area)
-		if distance < nearest and state.combat_target_visible(owner, order):
+		if distance < nearest and state._can_strike_height(point, area) and state.combat_target_visible(owner, order):
 			nearest = distance
 			best = order
 	return best

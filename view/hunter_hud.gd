@@ -10,6 +10,9 @@ signal action_requested(key: String)
 var state: MatchState
 var abilities: Dictionary = {}
 var elf_abilities: Dictionary = {}
+var champion_abilities: Dictionary = {}
+var champion_grid: GridContainer
+@onready var bindings: Node = get_node("/root/PlayerSettings")
 var actions: Dictionary = {}
 var hunter_grid: GridContainer
 var elf_grid: GridContainer
@@ -31,6 +34,7 @@ func configure(simulation: MatchState, stat_row: HBoxContainer) -> void:
 	hunter_grid = _action_grid(box)
 	hunter_grid.columns = 5
 	elf_grid = _action_grid(box)
+	champion_grid = _action_grid(box)
 	building_panel = VBoxContainer.new()
 	building_panel.add_theme_constant_override("separation", 3)
 	box.add_child(building_panel)
@@ -50,15 +54,17 @@ func configure(simulation: MatchState, stat_row: HBoxContainer) -> void:
 		var definition := state.ability_definition(2, key)
 		abilities[key] = _ability_cell(hunter_grid, key, definition["key"], 43)
 	var controls: Array[Array] = [
-		["build", "camp", "9", "Строительство [9]\nОткрывает каталог сооружений."],
+		["build", "camp", "9", "Строительство\nОткрывает каталог сооружений."],
 		["repair", "stat:regen", "", "Ремонт\nВыбери повреждённое союзное сооружение."],
 	]
 	for entry: Array in controls:
 		_add_action(entry)
 	for key: String in state.content["elf_abilities"]:
 		elf_abilities[key] = _ability_cell(elf_grid, key, state.content["elf_abilities"][key]["key"], 33)
-	_add_action(["remove", "remove", "3", "Снос [3]\nВыбери своё сооружение для сноса."])
+	_add_action(["remove", "remove", "3", "Снос\nВыбери своё сооружение для сноса."])
 	_add_action(["ping", "signal", "", "Сигнал\nУкажи точку на карте для союзников."])
+	for key: String in state.content["champion_abilities"]:
+		champion_abilities[key] = _ability_cell(champion_grid, key, state.content["champion_abilities"][key]["key"], 43)
 
 	_add_stat("power", "Урон за удар")
 	_add_stat("tempo", "Скорость атаки")
@@ -88,7 +94,7 @@ func _add_action(entry: Array) -> void:
 	var cell := _icon_cell(elf_grid, entry[1], entry[2], 33)
 	cell["button"].tooltip_text = entry[3]
 	cell["button"].pressed.connect(action_requested.emit.bind(entry[0]))
-	actions[entry[0]] = cell["button"]
+	actions[entry[0]] = cell
 
 
 func _icon_cell(parent: GridContainer, mark: String, shortcut: String, height: int) -> Dictionary:
@@ -112,21 +118,24 @@ func _icon_cell(parent: GridContainer, mark: String, shortcut: String, height: i
 	var badge := _label("", 10, Color("#e8d6a5"))
 	badge.position = Vector2(27, height - 17)
 	button.add_child(badge)
-	return {"button": button, "icon": icon, "badge": badge}
+	return {"button": button, "icon": icon, "badge": badge, "hotkey": hotkey}
 
 
 func refresh(player_id: int, selected_id: int, enabled: bool, building: Dictionary, squad_only: bool = false) -> void:
 	visible = enabled
 	var troll := player_id == 2
 	var show_building: bool = not building.is_empty() and (not troll or building.get("kind") == "hunter_camp")
-	heading.text = state.content["buildings"][building["kind"]]["name"] if show_building else ("Способности" if troll else "Приказы и способности")
-	hunter_grid.visible = troll and not show_building and not squad_only
-	elf_grid.visible = not troll and not show_building and not squad_only
-	if squad_only:
-		heading.text = "Отряд · ПКМ — приказ"
 	var hero_controls := state.warband.champions.has(player_id)
-	for key: String in ["build", "remove", "repair"]:
-		actions[key].visible = not hero_controls
+	heading.text = state.content["buildings"][building["kind"]]["name"] if show_building else ("Способности" if troll or hero_controls else "Приказы и способности")
+	hunter_grid.visible = troll and not show_building and not squad_only
+	elf_grid.visible = not troll and not hero_controls and not show_building and not squad_only
+	champion_grid.visible = hero_controls and not show_building and not squad_only
+	if squad_only:
+		heading.text = "Отряд · %s — приказ" % bindings.binding_label("order")
+	for key: String in actions:
+		var shortcut: String = {"build": "menu_top", "remove": "demolish"}.get(key, key)
+		var hotkey: Label = actions[key]["hotkey"]
+		hotkey.text = bindings.binding_label(shortcut)
 	building_panel.visible = show_building
 	if show_building:
 		_refresh_building_actions(player_id, building)
@@ -152,7 +161,7 @@ func refresh(player_id: int, selected_id: int, enabled: bool, building: Dictiona
 			_set_stat("work", "%.1f" % construction_time, "%.1f с после подхода" % construction_time)
 	if not enabled or show_building or squad_only:
 		return
-	var cells := abilities if troll else elf_abilities
+	var cells := abilities if troll else (champion_abilities if hero_controls else elf_abilities)
 	for key: String in cells:
 		_refresh_ability(player_id, key, cells[key])
 
@@ -192,7 +201,9 @@ func _refresh_building_actions(player_id: int, building: Dictionary) -> void:
 func _refresh_ability(player_id: int, key: String, cell: Dictionary) -> void:
 	var unit: Unit = state.units[player_id]
 	var definition := state.ability_definition(player_id, key)
-	var rank := int(state.hero.skills.get(key, 0)) if player_id == 2 else maxi(1, state.tech_level(player_id))
+	var rank := state.ability_rank(player_id, key)
+	var shortcut: String = bindings.binding_label(state.ability_set(player_id) + ":" + key)
+	cell["hotkey"].text = shortcut
 	var remains := maxi(0, int(unit.cooldowns.get(key, 0)) - state.tick)
 	var error := state.ability_error(player_id, key)
 	var icon: RtsIcon = cell["icon"]
@@ -201,7 +212,7 @@ func _refresh_ability(player_id: int, key: String, cell: Dictionary) -> void:
 	var count := ceili(float(remains) / state.ticks_per_second)
 	badge.text = str(count) if remains > 0 else (str(rank) if rank > 0 else "—")
 	var tip := "%s   [%s]\n%s\nМана: %d   ·   Перезарядка: %.1f с" % [
-		definition["name"], definition["key"], definition["description"], int(definition["mana"]),
+		definition["name"], shortcut, definition["description"], int(definition["mana"]),
 		state.ability_cooldown(player_id, key)
 	]
 	if definition.has("range"):

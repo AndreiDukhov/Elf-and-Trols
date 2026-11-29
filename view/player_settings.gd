@@ -3,17 +3,25 @@ extends Node
 signal changed
 
 const FILE := "user://settings.ini"
+const GameBindings := preload("res://view/game_bindings.gd")
+const BINDING_REVISION := 1
+const LEGACY_PING_DEFAULTS := {"ping": -MOUSE_BUTTON_MIDDLE, "camera_drag": KEY_SPACE, "call_champion": KEY_N}
 const DEFAULTS := {
 	"master": 0.85, "interface": 0.75, "combat": 0.9,
 	"camera_speed": 1.0, "edge_scroll": true, "invert_zoom": false,
 	"arrow_keys": true, "fullscreen": false
 }
 var values := DEFAULTS.duplicate()
+var binding_definitions: Dictionary = {}
+var bindings: Dictionary = {}
 
 
 func _ready() -> void:
+	binding_definitions = GameBindings.definitions()
+	_reset_bindings()
 	var file := ConfigFile.new()
 	if file.load(FILE) == OK:
+		_load_bindings(file)
 		for key: String in DEFAULTS:
 			var value: Variant = file.get_value("game", key, DEFAULTS[key])
 			if typeof(value) == typeof(DEFAULTS[key]):
@@ -31,13 +39,85 @@ func update(key: String, value: Variant) -> void:
 
 func reset() -> void:
 	values = DEFAULTS.duplicate()
+	_reset_bindings()
 	_apply()
+
+
+func _reset_bindings() -> void:
+	for id: String in binding_definitions:
+		bindings[id] = binding_definitions[id][1]
+
+
+func _load_bindings(file: ConfigFile) -> void:
+	var legacy := int(file.get_value("controls", "revision", 0)) < BINDING_REVISION
+	var migrated: Array[String] = []
+	for id: String in bindings:
+		var code: Variant = file.get_value("controls", id, LEGACY_PING_DEFAULTS.get(id, bindings[id]) if legacy else bindings[id])
+		if legacy and LEGACY_PING_DEFAULTS.has(id) and LEGACY_PING_DEFAULTS[id] == code:
+			migrated.append(id)
+		elif code is int and (GameBindings.valid(code) or (code == 0 and can_clear_binding(id))):
+			bindings[id] = code
+	for id: String in migrated:
+		if not _conflicting_binding(id, bindings[id]).is_empty():
+			var previous: int = LEGACY_PING_DEFAULTS[id]
+			bindings[id] = previous if _conflicting_binding(id, previous).is_empty() else 0
+
+
+func _conflicting_binding(id: String, code: int) -> String:
+	for other: String in bindings:
+		if other != id and bindings[other] == code and not GameBindings.different_context(id, other):
+			return other
+	return ""
+
+
+func bind_action(id: String, event: InputEvent) -> String:
+	var code := GameBindings.code(event)
+	if not bindings.has(id) or not GameBindings.valid(code):
+		return "Выбери клавишу или кнопку мыши"
+	if id in ["queue", "camera_drag", "select"] and code in [-MOUSE_BUTTON_WHEEL_UP, -MOUSE_BUTTON_WHEEL_DOWN, -MOUSE_BUTTON_WHEEL_LEFT, -MOUSE_BUTTON_WHEEL_RIGHT]:
+		return "Для этого действия нужна удерживаемая клавиша или кнопка"
+	var conflict := _conflicting_binding(id, code)
+	if not conflict.is_empty():
+		return "Уже назначено: " + str(binding_definitions[conflict][0])
+	bindings[id] = code
+	changed.emit()
+	return ""
+
+
+func can_clear_binding(id: String) -> bool:
+	return id not in ["select", "order", "cancel"]
+
+
+func clear_binding(id: String) -> void:
+	if bindings.has(id) and can_clear_binding(id):
+		bindings[id] = 0
+		changed.emit()
+
+
+func binding_matches(id: String, event: InputEvent) -> bool:
+	var code := GameBindings.code(event)
+	return code != 0 and bindings.get(id) == code
+
+
+func binding_pressed(id: String, event: InputEvent) -> bool:
+	return binding_matches(id, event) and event.is_pressed() and not event.is_echo()
+
+
+func binding_held(id: String, event: InputEvent = null) -> bool:
+	return GameBindings.held(int(bindings[id]), event)
+
+
+func binding_label(id: String) -> String:
+	return GameBindings.label(int(bindings.get(id, 0)))
 
 
 func save() -> Error:
 	var file := ConfigFile.new()
 	for key: String in values:
 		file.set_value("game", key, values[key])
+	file.set_value("controls", "revision", BINDING_REVISION)
+	for id: String in bindings:
+		file.set_value("controls", id, bindings[id])
 	return file.save(FILE)
 
 

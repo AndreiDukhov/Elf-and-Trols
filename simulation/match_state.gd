@@ -218,7 +218,7 @@ func _step_queued_orders() -> void:
 		if unit.health <= 0.0:
 			unit_orders.erase(player_id)
 			continue
-		if not unit.path.is_empty() or construction.has(player_id) or gathering.has(player_id) or repair_orders.has(player_id):
+		if unit.has_effect("stun", tick) or not unit.path.is_empty() or construction.has(player_id) or gathering.has(player_id) or repair_orders.has(player_id):
 			continue
 		if player_id == 2:
 			var commanded_attack: bool = not hunter_attack.is_empty() and not hunter_attack.get("automatic", false)
@@ -281,7 +281,7 @@ func _apply_order(player_id: int, command: Dictionary) -> bool:
 			return target is Vector2 and engineers.move(self, player_id, id, target)
 		"clear_building_queue":
 			var cell: Variant = command.get("cell")
-			return cell is Vector2i and building_at(cell).get("owner") == player_id and building_orders.erase(building_anchor(cell))
+			return cell is Vector2i and _clear_building_queue(player_id, building_anchor(cell))
 		"spend_stat", "buy_stat":
 			return player_id == 2 and _spend_stat(unit, str(command.get("stat", "")), action == "buy_stat")
 		"learn":
@@ -298,7 +298,7 @@ func _apply_order(player_id: int, command: Dictionary) -> bool:
 			return player_id != 2 and cell is Vector2i and _base_action(player_id, action, cell, str(command.get("key", "")))
 		"ping":
 			var point: Variant = command.get("target")
-			return player_id != 2 and point is Vector2 and Rect2(0, 0, size, size).has_point(point) and _add_ping(player_id, point)
+			return point is Vector2 and point.is_finite() and Rect2(0, 0, size, size).has_point(point) and _add_ping(player_id, point)
 		"attack":
 			return _order_hunter_attack(command) if player_id == 2 else warband.order_champion(self, player_id, command)
 		"group_order":
@@ -412,7 +412,7 @@ func step() -> void:
 
 func _travel(unit: Unit, distance: float, scouting: bool = false, avoid_changes: bool = false) -> void:
 	unit.previous_position = unit.position
-	if unit.health <= 0.0:
+	if unit.health <= 0.0 or unit.has_effect("stun", tick):
 		return
 	var grid: AStarGrid2D = _grids[unit.size]
 	while distance > 0.0 and not unit.path.is_empty():
@@ -775,6 +775,18 @@ func _queue_building_order(player: int, cell: Vector2i, command: Dictionary) -> 
 	return true
 
 
+func _clear_building_queue(player: int, cell: Vector2i) -> bool:
+	if buildings.get(cell, {}).get("owner") != player:
+		return false
+	var cleared := building_orders.erase(cell)
+	var job: Dictionary = upgrades.get(cell, {})
+	if not job.is_empty():
+		_pay(player, job["price"], -1)
+		upgrades.erase(cell)
+		cleared = true
+	return cleared
+
+
 func _start_building_order(cell: Vector2i) -> void:
 	if upgrades.has(cell):
 		return
@@ -932,13 +944,20 @@ func research_rank(player_id: int, key: String) -> int:
 	return int(research.get(player_id, {}).get(key, 0))
 
 
+func research_lab_level(key: String, rank: int) -> int:
+	return mini(3, int(content["research"][key].get("lab", 1)) + (rank >> 1))
+
+
 func research_price(player_id: int, key: String, rank: int = -1) -> Dictionary:
+	var steps := research_rank(player_id, key) if rank < 0 else rank
 	var price := _price(content["research"][key])
-	for level: int in range(research_rank(player_id, key) if rank < 0 else rank):
+	for level: int in range(steps):
 		for resource: String in price:
 			if int(price[resource]) > HALF_MAX_PRICE:
 				return {}
 			price[resource] *= 2
+	if research_lab_level(key, steps) >= 3 and price["crystals"] == 0:
+		price["crystals"] = 8 + steps * 4
 	return price
 
 
@@ -1089,6 +1108,18 @@ func outpost_center() -> Vector2:
 
 func hunter_at_outpost() -> bool:
 	return inside_outpost(units[2].position)
+
+
+func near_elf_hall(point: Vector2) -> bool:
+	var radius := float(content["military"]["recovery"]["range"])
+	for anchor: Vector2i in buildings:
+		var building: Dictionary = buildings[anchor]
+		if building["kind"] != "camp" or int(building["owner"]) <= 0 or int(building["owner"]) == 2:
+			continue
+		var area := Rect2(_building_area(anchor, "camp"))
+		if _distance_to_area(point, area) <= radius * radius and _can_strike_height(point, area):
+			return true
+	return false
 
 
 func inside_outpost(point: Vector2) -> bool:
@@ -1335,7 +1366,7 @@ func hunter_swing_impact_phase() -> float:
 func _step_hunter() -> void:
 	hunter_hit.clear()
 	var hunter: Unit = units[2]
-	if not hunt_started() or hunter.health <= 0.0:
+	if not hunt_started() or hunter.health <= 0.0 or hunter.has_effect("stun", tick):
 		return
 	var reach := float(hunter.definition["attack_range"])
 	if hunter.has_effect("shadow", tick) and hunter_attack.get("automatic", false):
@@ -1390,11 +1421,13 @@ func _find_hunter_auto_target(hunter: Unit, reach: float) -> Dictionary:
 			if crew[id]["owner"] != 2:
 				targets.append({"target_worker": id})
 	var target := _closest_hunter_target(hunter.position, reach, targets)
-	if not target.is_empty():
-		return target
-	targets.clear()
+	return _closest_hunter_target(hunter.position, reach, nearby_elf_structures(hunter.position, reach)) if target.is_empty() else target
+
+
+func nearby_elf_structures(point: Vector2, reach: float) -> Array[Dictionary]:
+	var targets: Array[Dictionary] = []
 	var seen: Dictionary = {}
-	var bounds := Rect2(hunter.position, Vector2.ZERO).grow(reach)
+	var bounds := Rect2(point, Vector2.ZERO).grow(reach)
 	for y: int in range(floori(bounds.position.y), floori(bounds.end.y) + 1):
 		for x: int in range(floori(bounds.position.x), floori(bounds.end.x) + 1):
 			var anchor: Variant = _occupied.get(Vector2i(x, y))
@@ -1404,7 +1437,7 @@ func _find_hunter_auto_target(hunter: Unit, reach: float) -> Dictionary:
 			var owner := int(buildings[anchor]["owner"])
 			if owner > 0 and owner != 2:
 				targets.append({"cell": anchor})
-	return _closest_hunter_target(hunter.position, reach, targets)
+	return targets
 
 
 func _closest_hunter_target(point: Vector2, reach: float, targets: Array[Dictionary]) -> Dictionary:
@@ -1448,11 +1481,14 @@ func _resolve_hunter_hit() -> void:
 
 
 func _hit_crew_member(id: int, damage: float, attacker: int = 2) -> void:
-	var worker: Unit = crew_member(id).get("unit")
+	var member := crew_member(id)
+	var worker: Unit = member.get("unit")
 	if worker == null:
 		return
 	var dealt := minf(worker.health, damage)
 	worker.health -= dealt
+	if dealt > 0.0:
+		_attack_alert("crew:%d" % id, worker.position, int(member["owner"]))
 	if attacker == 2:
 		_reward_hunter_damage(dealt)
 	if worker.health <= 0.0:
@@ -1486,6 +1522,8 @@ func _hit_elf(player_id: int, damage: float) -> void:
 		return
 	var dealt := minf(target.health, damage * (1.0 - target.effect("shield", tick)))
 	target.health -= dealt
+	if dealt > 0.0:
+		_attack_alert("unit:%d" % player_id, target.position, player_id)
 	_reward_hunter_damage(dealt)
 	var hunter: Unit = units[2]
 	if hunter.health > 0.0:
@@ -1505,7 +1543,8 @@ func _hit_structure(anchor: Vector2i, damage: float, magical: bool = false) -> v
 	var dealt := minf(float(building["health"]), damage * (1.0 - mitigation))
 	building["health"] -= dealt
 	_reward_hunter_damage(dealt)
-	alerts[anchor] = {"point": hunter_building_point(anchor, building["kind"]), "until": tick + _ticks(3.5), "kind": "attack"}
+	if dealt > 0.0:
+		_attack_alert(anchor, hunter_building_point(anchor, building["kind"]), int(building["owner"]))
 	if float(building["health"]) > 0.00001:
 		return
 	var tower: bool = content["buildings"][building["kind"]].has("damage")
@@ -1747,7 +1786,10 @@ func _damage_hunter(amount: float, magical: bool) -> void:
 	var reduction := hunter_magic_resist() if magical else hunter_armor_reduction()
 	var adaptation := "adapt_magic" if magical else "adapt_physical"
 	reduction += hunter.effect(adaptation, tick) + hunter.effect("unbroken", tick)
+	var old_health := hunter.health
 	hunter.health = maxf(0.0, hunter.health - amount * (1.0 - clampf(reduction, 0.0, 0.85)))
+	if old_health > hunter.health:
+		_attack_alert("unit:2", hunter.position, 2)
 	if hero.passive("adapt") > 0.0:
 		hunter.apply_effect(adaptation, minf(hero.passive("adapt"), hunter.effect(adaptation, tick) + 0.012), tick + _ticks(8))
 
@@ -2039,8 +2081,16 @@ func _attack_visible(order: Dictionary, area: Rect2) -> bool:
 
 
 func _add_ping(player_id: int, point: Vector2) -> bool:
-	alerts["ping:%d" % player_id] = {"point": point, "until": tick + _ticks(4), "kind": "ping"}
+	alerts["ping:%d" % player_id] = {"point": point, "from": tick, "until": tick + _ticks(5), "kind": "ping", "owner": player_id}
 	return true
+
+
+func _attack_alert(key: Variant, point: Vector2, owner: int) -> void:
+	alerts[key] = {"point": point, "until": tick + _ticks(4), "kind": "attack", "owner": owner}
+
+
+func alert_visible(alert: Dictionary, viewer: int) -> bool:
+	return (int(alert["owner"]) == 2) == (viewer == 2)
 
 
 func _effect(key: String, point: Vector2, radius: float, owner: int) -> void:
@@ -2052,9 +2102,26 @@ func _effect(key: String, point: Vector2, radius: float, owner: int) -> void:
 	})
 
 
+func ability_set(player_id: int) -> String:
+	if player_id == 2:
+		return "troll"
+	return "champion" if warband.champions.has(player_id) else "elf"
+
+
+func abilities_for(player_id: int) -> Dictionary:
+	if player_id == 2:
+		return content["hero"]["abilities"]
+	return content["champion_abilities"] if warband.champions.has(player_id) else content["elf_abilities"]
+
+
 func ability_definition(player_id: int, key: String) -> Dictionary:
-	var list: Dictionary = content["hero"]["abilities"] if player_id == 2 else content["elf_abilities"]
-	return list.get(key, {})
+	return abilities_for(player_id).get(key, {})
+
+
+func ability_rank(player_id: int, key: String) -> int:
+	if player_id == 2:
+		return int(hero.skills.get(key, 0))
+	return 1 if warband.champions.has(player_id) else maxi(1, tech_level(player_id))
 
 
 func ability_cooldown(player_id: int, key: String) -> float:
@@ -2072,6 +2139,8 @@ func ability_error(player_id: int, key: String) -> String:
 		return "Недоступно"
 	if player_id == 2 and not hunt_started():
 		return "Тролль ещё в лагере"
+	if unit.has_effect("stun", tick):
+		return "Тролль оглушён"
 	if player_id == 2 and not hero.skills.has(key):
 		return "Изучи способность"
 	if unit.mana < float(definition["mana"]):
@@ -2086,13 +2155,25 @@ func _cast(player_id: int, key: String, command: Dictionary) -> bool:
 		return false
 	var unit: Unit = units[player_id]
 	var definition := ability_definition(player_id, key)
-	var rank := int(hero.skills.get(key, 1)) if player_id == 2 else maxi(1, tech_level(player_id))
+	var rank := ability_rank(player_id, key)
 	var power := float(definition.get("power", 0)) * (1.0 + (rank - 1) * 0.25)
 	var effect_seconds := float(definition.get("duration", 0))
 	var duration := _ticks(effect_seconds * (1.0 + (rank - 1) * 0.10))
 	var reach := float(definition.get("range", 0))
 	var point := unit.position
 	match key:
+		"stun":
+			var target: Variant = command.get("target_player")
+			var hunter: Unit = units[2]
+			var area := _attack_area({"target_player": 2})
+			if target != 2 or not combat_target_visible(player_id, {"target_player": 2}):
+				return false
+			if _distance_to_area(unit.position, area) > reach * reach or not _can_strike_height(unit.position, area) or hunter.has_effect("unbroken", tick):
+				return false
+			hunter.apply_effect("stun", 1.0, tick + duration)
+			_swing_order.clear()
+			_swing_end = tick
+			point = hunter.position
 		"strike":
 			var enemy: Dictionary = {}
 			var target: Variant = command.get("target_player")
@@ -2157,7 +2238,7 @@ func _cast(player_id: int, key: String, command: Dictionary) -> bool:
 			gathering.erase(player_id)
 			repair_orders.erase(player_id)
 			point = unit.position
-		"shield", "emergency":
+		"shield", "gate_shield", "emergency":
 			var target: Variant = command.get("target_player")
 			var raw: Variant = command.get("cell")
 			if key == "shield" and target is int and target != 2 and units.has(target):
@@ -2173,11 +2254,14 @@ func _cast(player_id: int, key: String, command: Dictionary) -> bool:
 				var building := building_at(anchor)
 				if building.is_empty() or int(building["owner"]) <= 0 or int(building["owner"]) == 2:
 					return false
-				point = hunter_building_point(anchor, building["kind"])
-				if key == "shield":
+				var area := Rect2(_building_area(anchor, building["kind"]))
+				if key == "gate_shield" and (building["kind"] != "gate" or _distance_to_area(unit.position, area) > reach * reach or not _can_strike_height(unit.position, area)):
+					return false
+				point = area.get_center()
+				if key in ["shield", "gate_shield"]:
 					building["shield_until"] = tick + duration
 					building["shield_power"] = minf(0.85, power)
-				elif _distance_to_area(unit.position, Rect2(_building_area(anchor, building["kind"]))) <= reach * reach:
+				elif _distance_to_area(unit.position, area) <= reach * reach:
 					building["health"] = minf(building_max_health(building), float(building["health"]) + power)
 				else:
 					return false
@@ -2334,6 +2418,7 @@ func resolve_unit_attack(owner: int, order: Dictionary, damage: float) -> void:
 		else:
 			var armor := building_armor(building)
 			building["health"] -= damage * 100.0 / (100.0 + armor)
+			_attack_alert(cell, hunter_building_point(cell, building["kind"]), int(building["owner"]))
 			if building["health"] <= 0.0:
 				_remove_building(cell)
 				_rebuild_routes()

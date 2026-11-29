@@ -65,6 +65,7 @@ var aimed_order: String = ""
 var extra_meshes: Dictionary = {}
 var last_hunt_started: bool = false
 var effect_nodes: Dictionary = {}
+var ping_markers: Dictionary = {}
 var played_effect_id: int = 0
 var ghost: MeshInstance3D
 var ghost_material: StandardMaterial3D
@@ -136,7 +137,7 @@ func _ready() -> void:
 	_make_construction()
 	trade.configure(simulation)
 	hunter_hud.configure(simulation, $HUD/Selection/Row/Details/StatIcons)
-	hunter_hud.cast_requested.connect(func(key: String) -> void: _begin_ability(key, Input.is_key_pressed(KEY_SHIFT)))
+	hunter_hud.cast_requested.connect(func(key: String) -> void: _begin_ability(key, preferences.binding_held("queue")))
 	hunter_hud.action_requested.connect(_elf_panel_action)
 	upgrade_button = hunter_hud.building_actions["upgrade"]
 	gate_button = hunter_hud.building_actions["gate"]
@@ -148,8 +149,8 @@ func _ready() -> void:
 		lan.closed.connect(_network_closed)
 		lan.command_rejected.connect(_network_rejected)
 	minimap.configure(simulation, camera)
-	minimap.ping.connect(_ping)
-	$HUD/FocusElf.pressed.connect(_focus_elf)
+	minimap.place_ping = _place_ping
+	$HUD/FocusElf.pressed.connect(_focus_own_unit)
 	tactics.configure(simulation)
 	tactics.action.connect(_use_tactic)
 	$HUD/Development/Build.pressed.connect(_open_tactics.bind("build"))
@@ -161,7 +162,7 @@ func _ready() -> void:
 	_make_units()
 	_make_indicators()
 	_refresh_view(0.0)
-	$HUD/Status.text = "Сетевой матч" if online_match else "6 — ратуша   ·   Shift — очередь"
+	$HUD/Status.text = "Сетевой матч" if online_match else "%s — ратуша · %s — очередь" % [preferences.binding_label("hall"), preferences.binding_label("queue")]
 
 
 func _process(delta: float) -> void:
@@ -186,135 +187,189 @@ func _input(event: InputEvent) -> void:
 		return
 	if selecting and event is InputEventMouseMotion:
 		_show_selection_box(event.position)
-	elif selecting and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
-		_finish_selection(event.position)
+	elif selecting and preferences.binding_matches("select", event) and not event.is_pressed():
+		_finish_selection(_pointer_position(event))
 		get_viewport().set_input_as_handled()
-	if not build_action.is_empty() and event is InputEventMouseButton:
-		if event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
-			_cancel_build()
-			get_viewport().set_input_as_handled()
+	if not build_action.is_empty() and preferences.binding_pressed("order", event):
+		_cancel_build()
+		get_viewport().set_input_as_handled()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if settings.visible or not simulation.winner.is_empty():
+	if settings.visible or not event.is_pressed() or event.is_echo():
 		return
-	if _hunter_blind():
-		if not (event is InputEventKey and event.keycode == KEY_TAB and event.pressed and not online_match):
-			return
-	if event is InputEventKey and event.pressed and not event.echo:
-		var key: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
-		if key == KEY_R and not build_action.is_empty():
-			build_turns = (build_turns + 1) % 4
-			_update_ghost()
-			return
-		var ability := _hotkey_ability(key)
-		if not ability.is_empty() and (selected_squad.is_empty() or selected_player == active_player):
-			_begin_ability(ability, event.shift_pressed)
-			return
-		match event.keycode:
-			KEY_9:
+	if preferences.binding_pressed("settings", event):
+		_open_settings()
+		return
+	if not simulation.winner.is_empty():
+		return
+	if _hunter_blind() and not preferences.binding_pressed("test_role", event):
+		return
+	var queued: bool = preferences.binding_held("queue", event)
+	if not build_action.is_empty() and preferences.binding_pressed("rotate", event):
+		build_turns = (build_turns + 1) % 4
+		_update_ghost()
+		return
+	var ability := _hotkey_ability(event)
+	if not ability.is_empty() and (selected_squad.is_empty() or selected_player == active_player):
+		_begin_ability(ability, queued)
+		return
+	if preferences.binding_pressed("select", event):
+		_select_at(_pointer_position(event), queued, event is InputEventMouseButton and event.double_click)
+		return
+	if preferences.binding_pressed("order", event):
+		_order_at(_pointer_position(event), queued)
+		return
+	if preferences.binding_pressed("ping", event):
+		_begin_order("ping")
+		return
+	_run_shortcut(event)
+
+
+func _run_shortcut(event: InputEvent) -> void:
+	for action: String in preferences.bindings:
+		if not preferences.binding_matches(action, event):
+			continue
+		match action:
+			"menu_top":
 				_open_tactics("build" if active_player != 2 else "skills")
-			KEY_0:
+			"menu_secondary":
 				_open_tactics("skills" if active_player != 2 else "stats")
-			KEY_G:
+			"grid":
 				_toggle_grid()
-			KEY_1:
+			"wall":
 				_begin_build("place_wall")
-			KEY_3:
+			"demolish":
 				_begin_build("remove_wall")
-			KEY_4:
+			"upgrade":
 				_upgrade_selected()
-			KEY_5:
+			"tower":
 				_begin_build("build_tower")
-			KEY_6:
+			"hall":
 				_begin_build("build_camp")
-			KEY_7:
+			"gate":
 				_begin_build("build_gate")
-			KEY_8:
+			"toggle_gate":
 				_toggle_selected_gate()
-			KEY_DELETE:
-				if not selected_squad.is_empty():
-					var batch := MatchState.Warband.GROUP_LIMIT
-					for start: int in range(0, selected_squad.size(), batch):
-						_send_command({"type": "group_order", "members": selected_squad.slice(start, start + batch), "intent": "dismiss"})
-				elif selected_engineer != 0 and _send_command({"type": "dismiss_engineer", "engineer": selected_engineer}):
-					selected_engineer = 0
-					selected_player = active_player
-			KEY_TAB:
-				if online_match:
-					return
-				_cancel_build()
-				active_player = 3 - active_player
-				selected_squad.clear()
-				selected_engineer = 0
-				trade.close_shop()
-				tactics.close_panel()
-				aimed_order = ""
-				aimed_ability = ""
-				var active_unit: Unit = simulation.units[active_player]
-				selected_player = active_player if active_unit.health > 0.0 else 0
-				$HUD/Status.text = ""
-				selected_building = null
-				var unit: Unit = simulation.units[active_player]
-				camera.focus = unit.position
-			KEY_ESCAPE:
-				if not aimed_ability.is_empty() or not aimed_order.is_empty():
-					aimed_ability = ""
-					aimed_order = ""
-					$HUD/Status.text = ""
-					return
-				if tactics.visible:
-					tactics.close_panel()
-					return
-				if not build_action.is_empty():
-					_cancel_build()
-					return
-				trade.close_shop()
-				if not selected_squad.is_empty():
-					selected_squad.clear()
-					selected_engineer = 0
-					selected_player = active_player
-					return
-				if selected_engineer != 0:
-					selected_engineer = 0
-					selected_player = active_player
-					return
-				_send_command({"type": "cancel_move"})
-				selected_player = 0
-				selected_building = null
-	elif event is InputEventMouseButton and event.pressed:
-		if not aimed_ability.is_empty() or not aimed_order.is_empty():
-			if event.button_index == MOUSE_BUTTON_LEFT:
-				_target_tactic(event.position, event.shift_pressed)
-			elif event.button_index == MOUSE_BUTTON_RIGHT:
-				aimed_ability = ""
-				aimed_order = ""
-				$HUD/Status.text = ""
-			return
-		if not build_action.is_empty():
-			if event.button_index == MOUSE_BUTTON_LEFT:
-				_confirm_build(event.position, event.shift_pressed)
-			return
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			selecting = true
-			selection_start = event.position
-			selection_additive = event.shift_pressed
-			selection_baseline = selected_squad.duplicate()
-			selection_had_main = selected_player == active_player
-			_pick(event.position)
-			if event.shift_pressed and selected_building == null:
-				for id: int in selection_baseline:
-					if not selected_squad.has(id):
-						selected_squad.append(id)
-				if selection_had_main:
-					selected_player = active_player
-		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			if not selected_squad.is_empty():
-				_order_group(event.position)
-			elif selected_engineer != 0:
-				_issue_engineer_order(event.position)
-			if selected_player == active_player:
-				_issue_order(event.position, event.shift_pressed)
+			"focus":
+				_focus_own_unit()
+			"repair":
+				if active_player != 2 and not spectator:
+					_begin_order("repair")
+			"clear_queue":
+				_clear_selected_queue()
+			"building_menu":
+				_open_selected_building_menu()
+			"call_champion":
+				if selected_building != null and hunter_hud.building_actions["champion_menu"].visible:
+					_elf_panel_action("champion_menu")
+			"sell_item":
+				if active_player == 2:
+					var slot := trade.bag_slots.find(get_viewport().gui_get_hovered_control())
+					if slot >= 0:
+						trade._sell(slot)
+			"dismiss":
+				_dismiss_selection()
+			"test_role":
+				_switch_local_role()
+			"cancel":
+				_cancel_input()
+			_:
+				if active_player == 2 and action.begins_with("item_"):
+					_send_command({"type": "use_item", "slot": int(action.trim_prefix("item_"))})
+				elif action.begins_with("construct_"):
+					_begin_build("build:" + action.trim_prefix("construct_"))
+
+
+func _pointer_position(event: InputEvent) -> Vector2:
+	return event.position if event is InputEventMouseButton else get_viewport().get_mouse_position()
+
+
+func _select_at(screen: Vector2, queued: bool, double_click: bool) -> void:
+	if not aimed_ability.is_empty() or not aimed_order.is_empty():
+		_target_tactic(screen, queued)
+		return
+	if not build_action.is_empty():
+		_confirm_build(screen, queued)
+		return
+	selecting = not double_click
+	selection_start = screen
+	selection_additive = queued
+	selection_baseline = selected_squad.duplicate()
+	selection_had_main = selected_player == active_player
+	_pick(screen, double_click)
+	if queued and selected_building == null:
+		for id: int in selection_baseline:
+			if not selected_squad.has(id):
+				selected_squad.append(id)
+		if selection_had_main:
+			selected_player = active_player
+
+
+func _order_at(screen: Vector2, queued: bool) -> void:
+	if not aimed_ability.is_empty() or not aimed_order.is_empty():
+		aimed_ability = ""
+		aimed_order = ""
+		$HUD/Status.text = ""
+		return
+	if not build_action.is_empty():
+		_cancel_build()
+		return
+	if not selected_squad.is_empty():
+		_order_group(screen)
+	elif selected_engineer != 0:
+		_issue_engineer_order(screen)
+	if selected_player == active_player:
+		_issue_order(screen, queued)
+
+
+func _dismiss_selection() -> void:
+	if not selected_squad.is_empty():
+		var batch := MatchState.Warband.GROUP_LIMIT
+		for start: int in range(0, selected_squad.size(), batch):
+			_send_command({"type": "group_order", "members": selected_squad.slice(start, start + batch), "intent": "dismiss"})
+	elif selected_engineer != 0 and _send_command({"type": "dismiss_engineer", "engineer": selected_engineer}):
+		selected_engineer = 0
+		selected_player = active_player
+
+
+func _switch_local_role() -> void:
+	if online_match:
+		return
+	_cancel_build()
+	active_player = 3 - active_player
+	selected_squad.clear()
+	selected_engineer = 0
+	trade.close_shop()
+	tactics.close_panel()
+	aimed_order = ""
+	aimed_ability = ""
+	var unit: Unit = simulation.units[active_player]
+	selected_player = active_player if unit.health > 0.0 else 0
+	$HUD/Status.text = ""
+	selected_building = null
+	camera.set_focus(unit.position)
+
+
+func _cancel_input() -> void:
+	if not aimed_ability.is_empty() or not aimed_order.is_empty():
+		aimed_ability = ""
+		aimed_order = ""
+		$HUD/Status.text = ""
+	elif tactics.visible:
+		tactics.close_panel()
+	elif not build_action.is_empty():
+		_cancel_build()
+	elif not trade.selected_shop.is_empty():
+		trade.close_shop()
+	elif not selected_squad.is_empty() or selected_engineer != 0:
+		selected_squad.clear()
+		selected_engineer = 0
+		selected_player = active_player
+	else:
+		_send_command({"type": "cancel_move"})
+		selected_player = 0
+		selected_building = null
 
 
 func _show_selection_box(end: Vector2) -> void:
@@ -521,7 +576,7 @@ func _body_at(screen: Vector2) -> StaticBody3D:
 	return body
 
 
-func _pick(screen: Vector2) -> void:
+func _pick(screen: Vector2, double_click: bool = false) -> void:
 	var body := _body_at(screen)
 	if active_player == 2 and body != null and _interact_with_shop(body, false):
 		return
@@ -538,14 +593,32 @@ func _pick(screen: Vector2) -> void:
 		var id := int(body.get_meta("worker_id"))
 		var worker := simulation.crew_member(id)
 		if worker.get("owner") == active_player:
-			selected_squad.append(id)
-			selected_engineer = id if id < 0 else 0
-			$HUD/Status.text = "Delete — уволить лесоруба" if simulation.forestry.workers.has(id) else "ПКМ — приказ отряду"
+			if double_click:
+				_select_matching_units(id)
+			else:
+				selected_squad.append(id)
+			selected_engineer = id if id < 0 and selected_squad.size() == 1 else 0
+			$HUD/Status.text = "%s — уволить лесоруба" % preferences.binding_label("dismiss") if simulation.forestry.workers.has(id) else "%s — приказ отряду" % preferences.binding_label("order")
 		return
 	if body.has_meta("player_id"):
 		selected_player = int(body.get_meta("player_id"))
 	else:
 		selected_building = body
+
+
+func _select_matching_units(id: int) -> void:
+	var signature := _crew_type(id)
+	var region := get_viewport().get_visible_rect()
+	region.end.y = minf(region.end.y, $HUD/Dock.get_global_rect().position.y)
+	for candidate: int in worker_bodies:
+		if simulation.crew_member(candidate).get("owner") == active_player and _crew_type(candidate) == signature and _inside_selection(region, worker_bodies[candidate]):
+			selected_squad.append(candidate)
+
+
+func _crew_type(id: int) -> Array:
+	var member := simulation.crew_member(id)
+	var fallback := "engineer" if id < 0 else "woodcutter"
+	return [member.get("kind", fallback), member.get("tier", 0)]
 
 
 func _set_edge_scroll(enabled: bool) -> void:
@@ -554,6 +627,8 @@ func _set_edge_scroll(enabled: bool) -> void:
 
 
 func _open_settings() -> void:
+	selecting = false
+	selection_box.hide()
 	camera.controls_locked = true
 	settings.open_panel()
 
@@ -747,6 +822,7 @@ func _refresh_view(alpha: float) -> void:
 	_refresh_combat_sounds()
 	_refresh_game_status()
 	_refresh_ability_effects()
+	_refresh_ping_markers(alpha)
 	tactics.refresh()
 	minimap.visible = not _hunter_blind()
 	minimap.refresh(active_player)
@@ -804,7 +880,7 @@ func _refresh_selection() -> void:
 			if simulation.forestry.workers.has(id):
 				var tier: Dictionary = simulation.content["forestry"]["tiers"][str(member["tier"])]
 				_set_card(tier["name"], "elf", unit.health, simulation.content["forestry"]["worker_health"],
-					"Груз %d/%d · Delete — уволить" % [member["load"], member["capacity"]])
+					"Груз %d/%d · %s — уволить" % [member["load"], member["capacity"], preferences.binding_label("dismiss")])
 				_draw_selection_route(unit, worker_bodies[id].position)
 				return
 			if id >= 0:
@@ -814,7 +890,9 @@ func _refresh_selection() -> void:
 				return
 			selected_engineer = id
 		else:
-			var hint := "ПКМ — приказ" if active_player == 2 else "ПКМ — приказ бойцам · Delete — распустить"
+			var hint := "%s — приказ бойцам" % preferences.binding_label("order")
+			if active_player != 2:
+				hint += " · %s — распустить" % preferences.binding_label("dismiss")
 			_set_card("Отряд · %d" % selected_squad.size(), "elf" if active_player != 2 else "hunter", 0, 0, hint)
 			return
 	if selected_engineer != 0:
@@ -823,7 +901,8 @@ func _refresh_selection() -> void:
 		var unit: Unit = engineer["unit"]
 		_set_ring(worker_bodies[selected_engineer].position, Vector2.ONE)
 		_draw_selection_route(unit, worker_bodies[selected_engineer].position)
-		_set_card(data["name"], "stat:regen", unit.health, float(data["health"]), "Ремонт +%d ХП за такт\nПКМ — приказ · Delete — распустить" % data["repair"])
+		_set_card(data["name"], "stat:regen", unit.health, float(data["health"]), "Ремонт +%d ХП за такт\n%s — приказ · %s — распустить" % [
+			data["repair"], preferences.binding_label("order"), preferences.binding_label("dismiss")])
 	elif selected_player != 0:
 		var unit: Unit = simulation.units[selected_player]
 		var body: StaticBody3D = bodies[selected_player]
@@ -994,7 +1073,7 @@ func _show_building_card() -> void:
 		_set_card(shop["name"], kind, 0.0, 0.0, "")
 		return
 	if kind == "tree":
-		_set_card(definition["name"], kind, 0.0, 0.0, "Древесина %d\nПКМ — добывать" % int(building["wood"]))
+		_set_card(definition["name"], kind, 0.0, 0.0, "Древесина %d\n%s — добывать" % [int(building["wood"]), preferences.binding_label("order")])
 		return
 	var stats := "Уровень %d" % int(building["level"])
 	if kind == "barracks":
@@ -1011,7 +1090,9 @@ func _show_building_card() -> void:
 		stats += "\nИнженеры %d/3 · доступен T%d" % [simulation.engineer_count(int(building["owner"]), true), building["level"]]
 	var job: Dictionary = simulation.upgrades.get(anchor, {})
 	var queued: Array = simulation.building_orders.get(anchor, [])
-	hunter_hud.building_actions["clear_building_queue"].visible = building["owner"] == active_player and not queued.is_empty()
+	var clear: Button = hunter_hud.building_actions["clear_building_queue"]
+	clear.visible = building["owner"] == active_player and (not queued.is_empty() or not job.is_empty())
+	clear.tooltip_text = "Отменить текущую работу и очередь · %s\nРесурсы за текущую работу вернутся." % preferences.binding_label("clear_queue")
 	if not queued.is_empty():
 		stats += "   ·   В очереди %d" % queued.size()
 		var reason := simulation.waiting_order_reason(anchor)
@@ -1107,7 +1188,14 @@ func _make_construction() -> void:
 		var definition: Dictionary = simulation.content["buildings"][kind]
 		var width := float(definition["size"]) - 0.03
 		var shape := BoxMesh.new()
-		shape.size = Vector3(width, 2.55 if definition.has("damage") else 1.55, width)
+		var height := 1.55
+		if definition.has("damage") or kind == "watch":
+			height = 2.55
+		elif kind == "hunter_camp":
+			height = 3.12
+		elif kind == "research":
+			height = 2.45
+		shape.size = Vector3(width, height, width)
 		extra_meshes[kind] = shape
 	ghost_material = _material(Color.WHITE, true)
 	ghost_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1166,12 +1254,14 @@ func _make_building_body(cell: Vector2i, building: Dictionary, memory: bool) -> 
 			color = Color("#be9967")
 	var shape := BoxShape3D.new()
 	shape.size = mesh.size
+	if kind == "research":
+		shape.size.y *= 1.34
 	var level := int(building["level"])
-	var body := _add_body(shape, mesh, _material(_tower_color(kind) if definition.has("damage") and kind != "tower" else color), definition, mesh.size.y * 0.5, kind, level)
+	var body := _add_body(shape, mesh, _material(_tower_color(kind) if definition.has("damage") and kind != "tower" else color), definition, shape.size.y * 0.5, kind, level)
 	var turns := int(building.get("turns", simulation.placement_turns(cell, kind, 0)))
 	body.rotation.y = turns * PI * 0.5
 	if not memory and definition.has("health"):
-		_add_health_bar(body, minf(mesh.size.x, 2.25), mesh.size.y + 0.22)
+		_add_health_bar(body, minf(mesh.size.x, 2.25), shape.size.y + 0.22)
 		body.get_meta("health").rotation.y = -body.rotation.y
 	body.set_meta("anchor", cell)
 	body.set_meta("level", level)
@@ -1227,7 +1317,7 @@ func _update_ghost() -> void:
 	if not ghost.visible:
 		return
 	var cell := Vector2i(floori(point.x), floori(point.z))
-	var reason := simulation.build_error(active_player, build_action, cell, build_turns, Input.is_key_pressed(KEY_SHIFT))
+	var reason := simulation.build_error(active_player, build_action, cell, build_turns, preferences.binding_held("queue"))
 	var building := simulation.building_at(cell)
 	var removing := build_action == "remove_wall"
 	var anchor := simulation.building_anchor(cell) if removing else cell
@@ -1248,9 +1338,10 @@ func _update_ghost() -> void:
 	if not reason.is_empty():
 		$HUD/Status.text = reason
 	elif removing:
-		$HUD/Status.text = "ЛКМ: снести сооружение"
+		$HUD/Status.text = "%s — снести сооружение" % preferences.binding_label("select")
 	else:
-		$HUD/Status.text = "ЛКМ: поставить  ·  Shift: в очередь  ·  R: повернуть"
+		$HUD/Status.text = "%s — поставить · %s — в очередь · %s — повернуть" % [
+			preferences.binding_label("select"), preferences.binding_label("queue"), preferences.binding_label("rotate")]
 
 
 func _confirm_build(screen: Vector2, queued: bool = false) -> void:
@@ -1291,7 +1382,8 @@ func _refresh_upgrade_button() -> void:
 
 
 func _upgrade_presentation() -> Dictionary:
-	var view := {"disabled": true, "text": "Улучшить [4]", "hint": "Выбери своё сооружение."}
+	var hotkey: String = preferences.binding_label("upgrade")
+	var view := {"disabled": true, "text": "Улучшить [%s]" % hotkey, "hint": "Выбери своё сооружение."}
 	if selected_building == null:
 		return view
 	var anchor: Vector2i = selected_building.get_meta("anchor")
@@ -1320,12 +1412,12 @@ func _upgrade_presentation() -> Dictionary:
 	if building["kind"] == "camp":
 		effects.append("открывает следующий технологический уровень")
 	var duration := float(simulation.upgrade_duration()) / simulation.ticks_per_second
-	view["hint"] = "%s · улучшение [4]\nЦена: %s   ·   %.1f с" % [
-		definition["name"], cost, duration
+	view["hint"] = "%s · улучшение [%s]\nЦена: %s   ·   %.1f с" % [
+		definition["name"], hotkey, cost, duration
 	]
 	if not effects.is_empty():
 		view["hint"] += "\n" + ", ".join(effects)
-	view["text"] = "Улучшить [4] · %s" % cost
+	view["text"] = "Улучшить [%s] · %s" % [hotkey, cost]
 	view["disabled"] = false
 	if not simulation._can_pay(active_player, price):
 		view["hint"] += "\nЗаказ будет ждать ресурсов."
@@ -1369,7 +1461,7 @@ func _building_mesh(kind: String) -> BoxMesh:
 			return tree_mesh
 		"shop":
 			return shop_mesh
-	return wall_mesh
+	return extra_meshes.get(kind, wall_mesh)
 
 
 func _refresh_attacks(alpha: float = 0.0) -> void:
@@ -1431,7 +1523,7 @@ func _refresh_building_bodies() -> void:
 			var specialized: bool = node.get_meta("kind") != building["kind"]
 			if (specialized or level_changed) and building["owner"] == active_player:
 				ui_sounds.play_effect("upgrade")
-			if specialized or gate_changed or (level_changed and (building["kind"] in ["wall", "gate", "watch", "repair", "barracks"] or simulation.content["buildings"][building["kind"]].has("damage"))):
+			if specialized or gate_changed or (level_changed and (building["kind"] in ["wall", "gate", "watch", "repair", "barracks", "camp", "hunter_camp", "research"] or simulation.content["buildings"][building["kind"]].has("damage"))):
 				var keep_selected := node == selected_building
 				var previous_y := node.position.y
 				_sync_building(cell)
@@ -1469,7 +1561,7 @@ func _interact_with_shop(body: StaticBody3D, visit: bool, queued: bool = false) 
 		else:
 			$HUD/Status.text = "К лавке нет пути"
 	else:
-		$HUD/Status.text = "ПКМ по лавке, чтобы подойти"
+		$HUD/Status.text = "%s по лавке, чтобы подойти" % preferences.binding_label("order")
 	return true
 
 
@@ -1552,8 +1644,9 @@ func _refresh_gate_button() -> void:
 		building = simulation.building_at(selected_building.get_meta("anchor"))
 	var available: bool = building.get("kind") == "gate" and building.get("owner") == active_player
 	gate_button.disabled = not available
-	gate_button.text = ("Опустить ворота [8]" if building["open"] else "Поднять ворота [8]") if available else "Ворота [8]"
-	gate_button.tooltip_text = ("Опустить ворота [8]" if building["open"] else "Поднять ворота [8]") if available else "Ворота [8]\nВыбери свои ворота."
+	var title := ("Опустить ворота" if building["open"] else "Поднять ворота") if available else "Ворота"
+	gate_button.text = "%s [%s]" % [title, preferences.binding_label("toggle_gate")]
+	gate_button.tooltip_text = gate_button.text if available else "Выбери свои ворота."
 
 
 func _toggle_selected_gate() -> void:
@@ -1584,11 +1677,10 @@ func _open_tactics(mode: String) -> void:
 	tactics.open_panel(mode, active_player, anchor)
 
 
-func _hotkey_ability(key: Key) -> String:
-	var key_name := OS.get_keycode_string(key)
-	var options: Dictionary = simulation.content["hero"]["abilities"] if active_player == 2 else simulation.content["elf_abilities"]
-	for id: String in options:
-		if options[id]["key"] == key_name:
+func _hotkey_ability(event: InputEvent) -> String:
+	var family := simulation.ability_set(active_player)
+	for id: String in simulation.abilities_for(active_player):
+		if preferences.binding_matches(family + ":" + id, event):
 			return id
 	return ""
 
@@ -1598,7 +1690,7 @@ func _use_tactic(command: String, option: String) -> void:
 		"build":
 			_begin_build("build:" + option)
 		"skills":
-			_begin_ability(option, Input.is_key_pressed(KEY_SHIFT))
+			_begin_ability(option, preferences.binding_held("queue"))
 		"learn":
 			_send_command({"type": "learn", "ability": option})
 		"stats", "stat_shop":
@@ -1612,11 +1704,19 @@ func _use_tactic(command: String, option: String) -> void:
 
 
 func _begin_order(order: String) -> void:
+	if order == "repair" and simulation.warband.champions.has(active_player):
+		return
+	if order == "ping":
+		if spectator:
+			return
+		selecting = false
+		selection_box.hide()
 	_cancel_build()
 	tactics.close_panel()
 	aimed_ability = ""
 	aimed_order = order
-	$HUD/Status.text = "ЛКМ по союзному зданию" if order == "repair" else "ЛКМ по месту для сигнала"
+	var hotkey: String = preferences.binding_label("select")
+	$HUD/Status.text = "%s по союзному зданию" % hotkey if order == "repair" else "Метка · %s по карте или миникарте" % hotkey
 
 
 func _begin_ability(key: String, queued: bool = false) -> void:
@@ -1632,17 +1732,19 @@ func _begin_ability(key: String, queued: bool = false) -> void:
 		return
 	tactics.close_panel()
 	aimed_ability = key
-	$HUD/Status.text = "%s   ·   ЛКМ по цели" % ability["name"]
+	$HUD/Status.text = "%s · %s по цели" % [ability["name"], preferences.binding_label("select")]
 
 
 func _target_tactic(screen: Vector2, queued: bool = false) -> void:
-	var body := _body_at(screen)
-	var point: Variant = terrain_view.ray_point(camera, screen)
-	if aimed_order == "ping" and point is Vector3:
-		_ping(Vector2(point.x, point.z))
-		aimed_order = ""
-		$HUD/Status.text = ""
+	if aimed_order == "ping" and minimap.visible and minimap.get_global_rect().has_point(screen):
+		_place_ping(minimap.world_point_at(screen))
 		return
+	var point: Variant = terrain_view.ray_point(camera, screen)
+	if aimed_order == "ping":
+		if point is Vector3:
+			_place_ping(Vector2(point.x, point.z))
+		return
+	var body := _body_at(screen)
 	var command := {"type": aimed_order if not aimed_order.is_empty() else "cast", "ability": aimed_ability}
 	if body != null:
 		if body.has_meta("anchor"):
@@ -1664,13 +1766,17 @@ func _cast_tactic(command: Dictionary, queued: bool = false) -> bool:
 	return ok
 
 
-func _ping(point: Vector2) -> void:
-	_send_command({"type": "ping", "target": point})
+func _place_ping(point: Vector2) -> bool:
+	if aimed_order != "ping":
+		return false
+	aimed_order = ""
+	$HUD/Status.text = "" if _send_command({"type": "ping", "target": point}) else "Метка недоступна"
+	return true
 
 
-func _focus_elf() -> void:
+func _focus_own_unit() -> void:
 	var unit: Unit = simulation.units[active_player]
-	if active_player == 2 or unit.health <= 0.0:
+	if unit.health <= 0.0:
 		return
 	selecting = false
 	selection_box.hide()
@@ -1709,7 +1815,7 @@ func _refresh_game_status() -> void:
 
 func _effect_summary(unit: Unit) -> String:
 	var labels: Dictionary = {
-		"frost": "Холод", "poison": "Яд", "burn": "Горение", "hide": "Скрыт",
+		"frost": "Холод", "stun": "Оглушение", "poison": "Яд", "burn": "Горение", "hide": "Скрыт",
 		"escape": "Побег", "berserk": "Берсерк", "regrowth": "Регенерация",
 		"unbroken": "Несокрушимость", "shield": "Щит", "hasten": "Ускорение",
 		"tonic": "Настой", "charge": "Рывок", "instinct": "Чутьё", "shaken": "Ослаблен", "shadow": "Невидимость", "tools": "Набор ремонта"
@@ -1759,6 +1865,53 @@ func _update_health_bar(body: StaticBody3D, health: float, maximum: float, selec
 	world_bar.refresh(health, maximum, selected)
 
 
+func _refresh_ping_markers(alpha: float) -> void:
+	var shown: Dictionary = {}
+	if not _hunter_blind():
+		for key: Variant in simulation.alerts:
+			var alert: Dictionary = simulation.alerts[key]
+			if alert["kind"] != "ping" or not simulation.alert_visible(alert, active_player):
+				continue
+			shown[key] = true
+			var marker: Node3D = ping_markers.get(key)
+			if marker == null:
+				marker = _make_ping_marker()
+				ping_markers[key] = marker
+			marker.position = _world(alert["point"]) + Vector3.UP * 0.12
+			var age := (simulation.tick + alpha - float(alert["from"])) / simulation.ticks_per_second
+			var pulse := 0.5 + 0.5 * sin(age * TAU * 1.5)
+			marker.get_node("Halo").scale = Vector3(0.92 + pulse * 0.5, 1.0, 0.92 + pulse * 0.5)
+			marker.get_node("Beacon").position.y = 1.5 + pulse * 0.45
+	for key: Variant in ping_markers.keys():
+		if not shown.has(key):
+			ping_markers[key].queue_free()
+			ping_markers.erase(key)
+
+
+func _make_ping_marker() -> Node3D:
+	var marker := Node3D.new()
+	add_child(marker)
+	var glow := _material(Color("#90ffd1"), true)
+	glow.emission_enabled = true
+	glow.emission = Color("#5cffa9")
+	glow.emission_energy_multiplier = 1.3
+	var ring_mesh := TorusMesh.new()
+	ring_mesh.inner_radius = 0.81
+	ring_mesh.outer_radius = 0.98
+	ring_mesh.rings = 8
+	ring_mesh.ring_segments = 30
+	var halo := _add_mesh(marker, ring_mesh, glow)
+	halo.name = "Halo"
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var tip := PrismMesh.new()
+	tip.size = Vector3(0.65, 0.90, 0.28)
+	var beacon := _add_mesh(marker, tip, glow)
+	beacon.name = "Beacon"
+	beacon.rotation.z = PI
+	beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return marker
+
+
 func _refresh_ability_effects() -> void:
 	var active: Dictionary = {}
 	for event: Dictionary in simulation.ability_effects:
@@ -1775,7 +1928,7 @@ func _refresh_ability_effects() -> void:
 			hoop.outer_radius = 1.0
 			hoop.rings = 8
 			hoop.ring_segments = 32
-			var color := Color("#f2b477") if event["key"] in ["strike", "roar", "quake"] else Color("#8fd8c4")
+			var color := Color("#f2b477") if event["key"] in ["strike", "stun", "roar", "quake"] else Color("#8fd8c4")
 			var ring_view := _add_mesh(self, hoop, _material(color, true))
 			ring_view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			ring_view.position = _world(point) + Vector3.UP * 0.12
@@ -1794,7 +1947,7 @@ func _refresh_ability_effects() -> void:
 
 
 func _play_ability_sound(key: String) -> void:
-	combat_sounds.play_effect("hit" if key in ["strike", "roar", "quake"] else "magic")
+	combat_sounds.play_effect("hit" if key in ["strike", "stun", "roar", "quake"] else "magic")
 
 
 func _hunter_blind() -> bool:
@@ -1844,12 +1997,32 @@ func _elf_panel_action(key: String) -> void:
 				"wolf_menu": "wolves", "champion_menu": "champions"}[key]
 			_open_tactics(menu)
 		"clear_building_queue":
-			if selected_building != null:
-				_send_command({"type": "clear_building_queue", "cell": selected_building.get_meta("anchor")})
+			_clear_selected_queue()
 		"remove":
 			_begin_build("remove_wall")
 		_:
 			_begin_order(key)
+
+
+func _open_selected_building_menu() -> void:
+	if selected_building == null:
+		return
+	for key: String in ["research_menu", "specialize_menu", "engineer_menu", "infantry_menu", "woodcutter_menu", "wolf_menu", "shop_menu"]:
+		if hunter_hud.building_actions[key].visible:
+			_elf_panel_action(key)
+			return
+
+
+func _clear_selected_queue() -> void:
+	var command: Dictionary
+	if selected_building != null:
+		command = {"type": "clear_building_queue", "cell": selected_building.get_meta("anchor")}
+	elif selected_player == active_player:
+		command = {"type": "cancel_move"}
+	else:
+		return
+	if _send_command(command):
+		$HUD/Status.text = "Очередь очищена"
 
 
 func _refresh_income_popups(alpha: float) -> void:

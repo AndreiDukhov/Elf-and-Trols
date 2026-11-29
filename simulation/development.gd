@@ -46,7 +46,7 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 			var rank: int = state.projected_research_rank(owner, key) if projected else state.research_rank(owner, key)
 			if study.get("once", false) and rank > 0:
 				return {"error": "Исследование уже изучено или заказано"}
-			var required := mini(3, int(study.get("lab", 1)) + (rank >> 1))
+			var required: int = state.research_lab_level(key, rank)
 			if level < required:
 				return {"error": "Исследовательский центр · нужен уровень %d" % required}
 			price = state.research_price(owner, key, rank)

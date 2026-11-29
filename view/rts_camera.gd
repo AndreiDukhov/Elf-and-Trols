@@ -14,6 +14,7 @@ var invert_zoom: bool = false
 var controls_locked: bool = false
 var pan_speed: float = 1.0
 var dragging: bool = false
+@onready var bindings: Node = get_node("/root/PlayerSettings")
 
 
 func configure(bounds: float, initial_focus: Vector2) -> void:
@@ -31,8 +32,8 @@ func _process(delta: float) -> void:
 	var direction := Vector2.ZERO
 	if get_window().has_focus() and not controls_locked:
 		if arrow_keys:
-			direction.x = float(Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_key_pressed(KEY_LEFT))
-			direction.y = float(Input.is_key_pressed(KEY_DOWN)) - float(Input.is_key_pressed(KEY_UP))
+			direction.x = float(bindings.binding_held("camera_right")) - float(bindings.binding_held("camera_left"))
+			direction.y = float(bindings.binding_held("camera_down")) - float(bindings.binding_held("camera_up"))
 		var bounds := get_viewport().get_visible_rect()
 		var cursor := get_viewport().get_mouse_position()
 		if edge_scroll and not dragging and bounds.has_point(cursor) and get_viewport().gui_get_hovered_control() == null:
@@ -55,23 +56,22 @@ func ground_at(screen: Vector2) -> Variant:
 
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE and not event.pressed:
+	if bindings.binding_matches("camera_drag", event) and event.is_released():
 		dragging = false
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if controls_locked:
 		return
-	if event is InputEventMouseButton:
-		if event.button_index == MOUSE_BUTTON_MIDDLE and event.pressed:
-			dragging = true
-		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			var zoom_in: bool = (event.button_index == MOUSE_BUTTON_WHEEL_UP) != invert_zoom
-			if zoom_in:
-				height = maxf(MIN_HEIGHT, height - maxf(2.0, height * 0.115))
-			else:
-				height = minf(maximum_height, height + maxf(2.0, height * 0.13))
-			_update_transform()
+	if bindings.binding_pressed("camera_drag", event):
+		dragging = true
+	elif bindings.binding_pressed("zoom_in", event) or bindings.binding_pressed("zoom_out", event):
+		var zoom_in: bool = bindings.binding_matches("zoom_in", event) != invert_zoom
+		if zoom_in:
+			height = maxf(MIN_HEIGHT, height - maxf(2.0, height * 0.115))
+		else:
+			height = minf(maximum_height, height + maxf(2.0, height * 0.13))
+		_update_transform()
 	elif event is InputEventMouseMotion and dragging:
 		var previous: Variant = ground_at(event.position - event.relative)
 		var current_point: Variant = ground_at(event.position)

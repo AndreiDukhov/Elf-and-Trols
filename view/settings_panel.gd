@@ -6,6 +6,9 @@ const StoneSkin := preload("res://view/stone_skin.gd")
 
 var preferences: Node
 var fields: Dictionary = {}
+var binding_buttons: Dictionary = {}
+var binding_notice: Label
+var capturing: String = ""
 
 
 func _ready() -> void:
@@ -18,7 +21,7 @@ func _ready() -> void:
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var card := PanelContainer.new()
-	card.custom_minimum_size.x = 455
+	card.custom_minimum_size.x = 520
 	center.add_child(card)
 	var margin := MarginContainer.new()
 	for side: String in ["left", "top", "right", "bottom"]:
@@ -28,17 +31,52 @@ func _ready() -> void:
 	layout.add_theme_constant_override("separation", 8)
 	margin.add_child(layout)
 	StoneSkin.title(_label(layout, "Настройки", 24))
-	_label(layout, "Звук", 17)
-	_slider(layout, "Общая громкость", "master", 0.0, 1.0)
-	_slider(layout, "Интерфейс", "interface", 0.0, 1.0)
-	_slider(layout, "Бой и способности", "combat", 0.0, 1.0)
-	_label(layout, "Управление и экран", 17)
-	_slider(layout, "Скорость камеры", "camera_speed", 0.4, 2.0)
-	_toggle(layout, "Прокрутка у краёв", "edge_scroll")
-	_toggle(layout, "Камера на стрелках", "arrow_keys")
-	_toggle(layout, "Инверсия колеса приближения", "invert_zoom")
-	_toggle(layout, "Полный экран", "fullscreen")
-	_label(layout, "ПКМ — приказ · Shift — добавить в очередь\nR при строительстве — повернуть · СКМ — двигать камеру", 13)
+	var tabs := TabContainer.new()
+	layout.add_child(tabs)
+	var general := VBoxContainer.new()
+	tabs.add_child(general)
+	tabs.set_tab_title(0, "Игра и звук")
+	_label(general, "Звук", 17)
+	_slider(general, "Общая громкость", "master", 0.0, 1.0)
+	_slider(general, "Интерфейс", "interface", 0.0, 1.0)
+	_slider(general, "Бой и способности", "combat", 0.0, 1.0)
+	_label(general, "Камера и экран", 17)
+	_slider(general, "Скорость камеры", "camera_speed", 0.4, 2.0)
+	_toggle(general, "Прокрутка у краёв", "edge_scroll")
+	_toggle(general, "Клавиши движения камеры", "arrow_keys")
+	_toggle(general, "Инверсия приближения", "invert_zoom")
+	_toggle(general, "Полный экран", "fullscreen")
+	var controls := VBoxContainer.new()
+	tabs.add_child(controls)
+	tabs.set_tab_title(1, "Клавиши и мышь")
+	binding_notice = _label(controls, "", 13)
+	binding_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size.y = 322
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	controls.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	var section := ""
+	for id: String in preferences.binding_definitions:
+		var definition: Array = preferences.binding_definitions[id]
+		if section != definition[2]:
+			section = definition[2]
+			_label(list, section, 16)
+		var row := HBoxContainer.new()
+		list.add_child(row)
+		var caption := _label(row, definition[0], 14)
+		caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var button := Button.new()
+		button.focus_mode = Control.FOCUS_NONE
+		button.custom_minimum_size.x = 110
+		button.pressed.connect(_capture_binding.bind(id))
+		if preferences.can_clear_binding(id):
+			button.tooltip_text = "ПКМ — снять назначение"
+			button.gui_input.connect(_clear_row_binding.bind(id, button))
+		row.add_child(button)
+		binding_buttons[id] = button
 	var buttons := HBoxContainer.new()
 	layout.add_child(buttons)
 	var reset := Button.new()
@@ -47,13 +85,15 @@ func _ready() -> void:
 	reset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.add_child(reset)
 	var done := Button.new()
-	done.text = "Готово [Esc]"
+	done.text = "Готово"
 	done.pressed.connect(close_panel)
 	done.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.add_child(done)
 
 
 func open_panel() -> void:
+	capturing = ""
+	binding_notice.text = "Выбери действие и нажми новую клавишу или кнопку мыши."
 	_refresh()
 	show()
 
@@ -66,17 +106,47 @@ func close_panel() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if visible and event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed and not event.echo:
+	if not visible:
+		return
+	if not capturing.is_empty() and (event is InputEventKey or event is InputEventMouseButton) and event.is_pressed() and not event.is_echo():
+		var id := capturing
+		capturing = ""
+		var reason: String
+		if event is InputEventKey and event.keycode == KEY_ESCAPE and id != "cancel":
+			reason = "Назначение отменено."
+		else:
+			reason = preferences.bind_action(id, event)
+		binding_notice.text = "Назначено: %s" % preferences.binding_label(id) if reason.is_empty() else reason
+		_refresh()
+		get_viewport().set_input_as_handled()
+	elif preferences.binding_pressed("cancel", event):
 		get_viewport().set_input_as_handled()
 		close_panel()
 
 
+func _capture_binding(id: String) -> void:
+	capturing = id
+	binding_notice.text = "Новая клавиша для «%s»" % preferences.binding_definitions[id][0]
+	_refresh()
+
+
+func _clear_row_binding(event: InputEvent, id: String, button: Button) -> void:
+	if capturing.is_empty() and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+		preferences.clear_binding(id)
+		_refresh()
+		button.accept_event()
+
+
 func _reset() -> void:
+	capturing = ""
+	binding_notice.text = "Восстановлено управление по умолчанию."
 	preferences.reset()
 	_refresh()
 
 
 func _refresh() -> void:
+	for id: String in binding_buttons:
+		binding_buttons[id].text = "Нажми…" if capturing == id else preferences.binding_label(id)
 	for key: String in fields:
 		var field: Control = fields[key]
 		if field is Range:

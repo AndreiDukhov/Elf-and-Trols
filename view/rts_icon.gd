@@ -101,10 +101,10 @@ func _chevron(y: float, color: Color) -> void:
 func _draw_ability(key: String) -> void:
 	var red := Color("#e5a674")
 	var blue := Color("#a4e0da")
-	var violent := key in ["strike", "berserk", "roar", "quake", "charge"]
+	var violent := key in ["strike", "stun", "berserk", "roar", "quake", "charge"]
 	var tint := red if violent else blue
 	draw_arc(Vector2(24, 24), 15.0, 0.0, TAU, 24, tint.darkened(0.37), 2, true)
-	if key == "strike":
+	if key in ["strike", "stun"]:
 		_draw_stat("power")
 	elif key == "berserk":
 		_poly([Vector2(24, 8), Vector2(21, 23), Vector2(29, 17), Vector2(35, 27), Vector2(31, 36), Vector2(18, 38), Vector2(13, 29)], tint)
@@ -118,7 +118,7 @@ func _draw_ability(key: String) -> void:
 		draw_line(Vector2(18, 36), Vector2(30, 36), tint.darkened(0.18), 2, true)
 	elif key in ["charge", "escape", "hasten"]:
 		_poly([Vector2(15, 26), Vector2(32, 10), Vector2(28, 22), Vector2(35, 22), Vector2(17, 39), Vector2(22, 26)], tint)
-	elif key in ["shield", "unbroken"]:
+	elif key in ["shield", "gate_shield", "unbroken"]:
 		_poly([Vector2(13, 16), Vector2(24, 11), Vector2(35, 16), Vector2(32, 31), Vector2(24, 37), Vector2(16, 31)], tint)
 	elif key in ["regrowth", "emergency"]:
 		draw_rect(Rect2(21, 13, 6, 22), tint)

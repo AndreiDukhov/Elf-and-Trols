@@ -14,6 +14,7 @@ var title: Label
 var stat_switch: Button
 var grid: GridContainer
 var choices: Dictionary = {}
+@onready var bindings: Node = get_node("/root/PlayerSettings")
 
 const TITLES := {
 	"build": "Строительство", "skills": "Способности", "stats": "Характеристики", "stat_shop": "Характеристики",
@@ -82,7 +83,7 @@ func open_panel(next_mode: String, player_id: int, building_anchor: Vector2i = V
 		"build":
 			data = state.content["buildings"]
 		"skills":
-			data = state.content["hero"]["abilities"] if player == 2 else state.content["elf_abilities"]
+			data = state.abilities_for(player)
 		"stats", "stat_shop":
 			data = state.content["hero"]["stats"]
 		"research":
@@ -287,7 +288,7 @@ func _update_ability_button(button: Button, key: String, learn: bool) -> void:
 	if player != 2:
 		cost += "   ·   Ур. %d" % maxi(1, state.tech_level(player))
 	button.text = "%s  %s\n%s" % [
-		definition["key"], definition["name"], "Готово через %.1f с" % (float(cooldown) / state.ticks_per_second) if cooldown > 0 else cost
+		bindings.binding_label(state.ability_set(player) + ":" + key), definition["name"], "Готово через %.1f с" % (float(cooldown) / state.ticks_per_second) if cooldown > 0 else cost
 	]
 	var notes := "%s\n%s" % [definition.get("description", ""), cost]
 	if definition.has("range"):

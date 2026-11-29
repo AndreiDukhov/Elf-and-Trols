@@ -11,6 +11,7 @@ var accent: Color = Color.WHITE
 var can_drop: Callable
 var icon_view: ArtifactIcon
 var caption: Label
+@onready var bindings: Node = get_node("/root/PlayerSettings")
 
 
 func _ready() -> void:
@@ -62,10 +63,9 @@ func _style(fill: Color, stroke: Color) -> StyleBoxFlat:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if slot >= 0 and not item.is_empty() and event is InputEventMouseButton:
-		if event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
-			sell_requested.emit(slot)
-			accept_event()
+	if slot >= 0 and not item.is_empty() and bindings.binding_pressed("sell_item", event):
+		sell_requested.emit(slot)
+		accept_event()
 
 
 func _get_drag_data(_position: Vector2) -> Variant:

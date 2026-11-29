@@ -19,6 +19,7 @@ var stock: GridContainer
 var bag_title: Label
 var bag_slots: Array[ArtifactSlot] = []
 var stock_slots: Dictionary = {}
+@onready var bindings: Node = get_node("/root/PlayerSettings")
 
 
 func configure(state: MatchState) -> void:
@@ -134,8 +135,9 @@ func refresh(enabled: bool) -> void:
 		var hint := "Свободный слот"
 		if not item.is_empty():
 			occupied += 1
-			hint = _description(definition) + "
-ПКМ — продать у любой лавки тролля"
+			hint = _description(definition) + "\n%s — продать у любой лавки тролля" % bindings.binding_label("sell_item")
+			if definition.has("consume"):
+				hint += "\n%s — использовать" % bindings.binding_label("item_%d" % index)
 		bag_slots[index].render(item, _tint(definition), "", hint, false)
 	var title := "Артефакты   %d / %d" % [occupied, bag_slots.size()]
 	if bag_title.text != title:

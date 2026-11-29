@@ -3,8 +3,6 @@ extends Control
 const MatchState = preload("res://simulation/match_state.gd")
 const RtsCamera = preload("res://view/rts_camera.gd")
 
-signal ping(point: Vector2)
-
 const FRAME := Color("#c6a77a")
 const LAND := Color("#52665a")
 const HILL := Color("#899663")
@@ -16,7 +14,9 @@ var simulation: MatchState
 var camera: RtsCamera
 var player: int = 1
 var dragging: bool = false
+var place_ping: Callable
 var hunter_fog: ImageTexture
+@onready var bindings: Node = get_node("/root/PlayerSettings")
 
 
 func configure(state: MatchState, map_camera: RtsCamera) -> void:
@@ -105,13 +105,21 @@ func _draw() -> void:
 		var point := _pixel(unit.position)
 		draw_circle(point, 4.0 if id == player else 3.2, Color("#122126"), true, -1.0, true)
 		draw_circle(point, 2.7 if id == player else 2.0, TROLL if id == 2 else ALLY, true, -1.0, true)
-	if player != 2:
-		for alert: Dictionary in simulation.alerts.values():
-			var point: Vector2 = alert["point"]
-			var color := Color("#ffa776") if alert["kind"] == "attack" else Color("#a9ffdd")
-			var radius := 4.0 + 2.0 * sin(float(simulation.tick) * 0.18)
-			draw_arc(_pixel(point), radius, 0, TAU, 20, color, 1.7, true)
 	_draw_camera()
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.010)
+	for alert: Dictionary in simulation.alerts.values():
+		if not simulation.alert_visible(alert, player):
+			continue
+		var point := _pixel(alert["point"])
+		if alert["kind"] == "attack":
+			var red := Color("#ff3039")
+			draw_circle(point, 3.5 + pulse * 2.5, Color(red, 0.35 + pulse * 0.65), true, -1.0, true)
+			draw_arc(point, 5.5 + pulse * 3.0, 0, TAU, 22, Color(red, 0.40 + pulse * 0.50), 1.7, true)
+		else:
+			var mint := Color("#9cffd7")
+			draw_circle(point, 2.9, Color("#d6ffed"), true, -1.0, true)
+			draw_arc(point, 5.0 + pulse * 5.0, 0, TAU, 26, Color(mint, 0.96 - pulse * 0.31), 2.1, true)
+			draw_arc(point, 3.5, 0, TAU, 22, mint, 1.5, true)
 	draw_rect(area, FRAME, false, 1.0)
 
 
@@ -172,12 +180,10 @@ func _map_rect(world_rect: Rect2) -> Rect2:
 func _gui_input(event: InputEvent) -> void:
 	if simulation == null:
 		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.pressed and event.ctrl_pressed and player != 2:
-			ping.emit(_world_point(event.position))
-			accept_event()
-			return
+	if event is InputEventMouseButton and bindings.binding_matches("select", event):
 		dragging = event.pressed
+		if dragging and place_ping.is_valid() and place_ping.call(_world_point(event.position)):
+			dragging = false
 		if dragging:
 			_recenter(event.position)
 		accept_event()
@@ -189,6 +195,10 @@ func _gui_input(event: InputEvent) -> void:
 func _recenter(point: Vector2) -> void:
 	camera.set_focus(_world_point(point))
 	queue_redraw()
+
+
+func world_point_at(screen: Vector2) -> Vector2:
+	return _world_point(screen - global_position)
 
 
 func _world_point(point: Vector2) -> Vector2:
