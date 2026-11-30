@@ -3,6 +3,7 @@ extends Control
 const MATCH_SCENE := preload("res://view/match.tscn")
 const SettingsPanel := preload("res://view/settings_panel.gd")
 const StoneSkin := preload("res://view/stone_skin.gd")
+const SessionSetup := preload("res://view/session_setup.gd")
 
 var game_version := str(ProjectSettings.get_setting("application/config/version", ""))
 @onready var server_browser: CenterContainer = $ServerBrowser
@@ -10,9 +11,8 @@ var game_version := str(ProjectSettings.get_setting("application/config/version"
 @onready var server_list: ItemList = $ServerBrowser/Panel/Margin/Content/List
 @onready var browser_join: Button = $ServerBrowser/Panel/Margin/Content/Actions/Join
 
-@onready var map_options: OptionButton = $Center/Panel/Margin/Content/Map/Size
 @onready var menu_content: VBoxContainer = $Center/Panel/Margin/Content
-@onready var role_options: OptionButton = $Center/Panel/Margin/Content/Role/Preference
+@onready var setup: SessionSetup = $SessionSetup
 @onready var lan: Node = get_node("/root/LanSession")
 @onready var participants: SpinBox = $Center/Panel/Margin/Content/Participants/Count
 
@@ -27,28 +27,17 @@ func _ready() -> void:
 	var settings := SettingsPanel.new()
 	add_child(settings)
 	$Settings.pressed.connect(settings.open_panel)
-	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/prototype.json"))
-	var maps: Dictionary = data["map"]["presets"]
-	for key: String in maps:
-		var preset: Dictionary = maps[key]
-		var dimension := int(preset["size"])
-		var sites: Array = preset["hills"]
-		map_options.add_item("%s  ·  %d×%d  ·  %d холмов" % [preset["name"], dimension, dimension, sites.size()])
-		map_options.set_item_metadata(map_options.item_count - 1, key)
-	map_options.select(0)
-	role_options.add_item("Выбери роль")
-	role_options.set_item_disabled(0, true)
-	role_options.add_item("Хочу играть за эльфа")
-	role_options.add_item("Хочу играть за тролля")
-	var previous: String = lan.local_preference
-	role_options.select(2 if previous == "troll" else 1 if previous == "elf" else 0)
-	role_options.item_selected.connect(_role_selected)
-	menu_content.get_node("Start").pressed.connect(_start_match)
+	setup.configure(lan.map_presets)
+	setup.confirmed.connect(_confirm_setup)
+	setup.cancelled.connect(_cancel_setup)
+	menu_content.get_node("Start").pressed.connect(_open_setup.bind(false))
 	menu_content.get_node("NetworkActions/Host").pressed.connect(_host)
 	menu_content.get_node("NetworkActions/Join").pressed.connect(_join)
 	menu_content.get_node("NetworkActions/Begin").pressed.connect(_begin_lan)
 	menu_content.get_node("NetworkActions/Leave").pressed.connect(_leave)
 	lan.lobby_changed.connect(_network_status)
+	lan.voting_opened.connect(_open_setup.bind(true))
+	lan.voting_updated.connect(setup.update_counts)
 	lan.launch.connect(_start_lan_match)
 	lan.server_list_changed.connect(_refresh_server_list)
 	$Version.text = "Версия %s" % game_version
@@ -60,15 +49,38 @@ func _ready() -> void:
 	server_list.item_activated.connect(_join_room)
 
 
-func _start_match() -> void:
-	_mount_match(int(participants.value) - 2, int(Time.get_ticks_usec()), str(map_options.get_selected_metadata()))
+func _open_setup(networked: bool) -> void:
+	$Center.hide()
+	setup.open(networked, lan.hosting)
+
+
+func _close_setup() -> void:
+	setup.hide()
+	$Center.show()
+
+
+func _confirm_setup(role: String, map_id: String) -> void:
+	if setup.networked:
+		if not lan.submit_ballot(role, map_id):
+			setup.set_submitted(false)
+		return
+	_mount_match(int(participants.value) - 2, int(Time.get_ticks_usec()), map_id, false, 0, 2 if role == "troll" else 1)
+
+
+func _cancel_setup() -> void:
+	if not setup.networked:
+		_close_setup()
+	elif lan.hosting:
+		lan.cancel_voting()
+	else:
+		lan.leave()
 
 
 func _start_lan_match(settings: Dictionary) -> void:
 	_mount_match(int(settings["bots"]), int(settings["seed"]), str(settings["map"]), true, int(settings["extra_humans"]))
 
 
-func _mount_match(bots: int, seed_value: int, map_id: String, networked: bool = false, others: int = 0) -> void:
+func _mount_match(bots: int, seed_value: int, map_id: String, networked: bool, others: int, starting_player: int = 1) -> void:
 	var tree := get_tree()
 	var match_view := MATCH_SCENE.instantiate()
 	match_view.bot_count = bots
@@ -76,6 +88,7 @@ func _mount_match(bots: int, seed_value: int, map_id: String, networked: bool = 
 	match_view.map_id = map_id
 	match_view.online_match = networked
 	match_view.extra_humans = others
+	match_view.starting_player = starting_player
 	tree.root.add_child(match_view)
 	tree.current_scene = match_view
 	hide()
@@ -171,10 +184,12 @@ func _leave() -> void:
 
 
 func _begin_lan() -> void:
-	lan.begin(str(map_options.get_selected_metadata()), int(participants.value), int(Time.get_ticks_usec()))
+	lan.begin_voting(int(participants.value), int(Time.get_ticks_usec()))
 
 
 func _network_status(message: String) -> void:
+	if setup.visible and setup.networked and not lan.voting:
+		_close_setup()
 	menu_content.get_node("NetworkStatus").text = message
 	menu_content.get_node("Start").disabled = lan.online
 	menu_content.get_node("Browse").disabled = lan.online
@@ -183,8 +198,3 @@ func _network_status(message: String) -> void:
 	menu_content.get_node("NetworkActions/Join").disabled = lan.online
 	menu_content.get_node("NetworkActions/Leave").disabled = not lan.online
 	menu_content.get_node("NetworkActions/Begin").disabled = not lan.can_start()
-
-
-func _role_selected(index: int) -> void:
-	if index > 0:
-		lan.set_preference("troll" if index == 2 else "elf")

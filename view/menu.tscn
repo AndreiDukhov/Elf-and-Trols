@@ -1,6 +1,7 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://view/menu.gd" id="1"]
+[ext_resource type="Script" path="res://view/session_setup.gd" id="2"]
 
 [node name="Menu" type="Control"]
 layout_mode = 3
@@ -60,40 +61,10 @@ min_value = 3.0
 max_value = 7.0
 value = 3.0
 
-[node name="Map" type="HBoxContainer" parent="Center/Panel/Margin/Content"]
-layout_mode = 2
-
-[node name="Label" type="Label" parent="Center/Panel/Margin/Content/Map"]
-layout_mode = 2
-text = "Карта"
-
-[node name="Size" type="OptionButton" parent="Center/Panel/Margin/Content/Map"]
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="Controls" type="Label" parent="Center/Panel/Margin/Content"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.80, 0.73, 0.64, 1)
-text = "Tab переключает эльфа и тролля.
-За остальных эльфов играют боты.
-Камера — стрелки или средняя кнопка мыши."
-
 [node name="Start" type="Button" parent="Center/Panel/Margin/Content"]
 custom_minimum_size = Vector2(0, 39)
 layout_mode = 2
-text = "Начать локальный матч"
-
-
-[node name="Role" type="HBoxContainer" parent="Center/Panel/Margin/Content"]
-layout_mode = 2
-
-[node name="Label" type="Label" parent="Center/Panel/Margin/Content/Role"]
-layout_mode = 2
-text = "Роль в LAN"
-
-[node name="Preference" type="OptionButton" parent="Center/Panel/Margin/Content/Role"]
-layout_mode = 2
-size_flags_horizontal = 3
+text = "Локальный матч"
 
 [node name="LobbyName" type="LineEdit" parent="Center/Panel/Margin/Content"]
 layout_mode = 2
@@ -138,7 +109,7 @@ text = "Войти по IP"
 [node name="Begin" type="Button" parent="Center/Panel/Margin/Content/NetworkActions"]
 layout_mode = 2
 size_flags_horizontal = 3
-text = "Старт LAN"
+text = "Начать сессию"
 disabled = true
 
 [node name="Leave" type="Button" parent="Center/Panel/Margin/Content/NetworkActions"]
@@ -151,7 +122,17 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 13
 theme_override_colors/font_color = Color(0.79, 0.68, 0.55, 1)
 autowrap_mode = 2
-text = "Тролль выбирается случайно среди желающих. Если желающих нет, участвуют все."
+text = "Роль и карту выбирают перед началом матча."
+
+[node name="SessionSetup" type="CenterContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("2")
 
 [node name="Version" type="Label" parent="."]
 layout_mode = 1

@@ -4,6 +4,8 @@ const LanDiscovery := preload("res://network/lan_discovery.gd")
 const MatchState := preload("res://simulation/match_state.gd")
 
 signal lobby_changed(message: String)
+signal voting_opened()
+signal voting_updated(counts: Dictionary, submitted: int, total: int)
 signal launch(settings: Dictionary)
 signal closed(message: String)
 signal command_rejected()
@@ -15,8 +17,12 @@ var hosting: bool = false
 var online: bool = false
 var playing: bool = false
 var seats: Dictionary = {}
-var preferences: Dictionary = {}
-var local_preference: String = ""
+var map_presets: Dictionary
+var voting := false
+var _ballots: Dictionary = {}
+var _vote_round := 0
+var _vote_seed: int
+var _participants: int
 var state: MatchState
 var command_quota: Dictionary = {}
 var accumulator: float = 0.0
@@ -24,6 +30,8 @@ var _frame_usec: int = 0
 
 
 func _ready() -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/prototype.json"))
+	map_presets = data["map"]["presets"]
 	multiplayer.peer_connected.connect(_peer_changed)
 	multiplayer.peer_disconnected.connect(_peer_left)
 	multiplayer.connected_to_server.connect(_connected)
@@ -42,8 +50,6 @@ func host(port: int, title: String = "Лобби") -> Error:
 	online = true
 	multiplayer.multiplayer_peer = peer
 	var advertised := discovery.advertise(port, title)
-	if not local_preference.is_empty():
-		preferences[1] = local_preference
 	lobby_changed.emit("Лобби открыто   ·   UDP %d" % port if advertised else "Лобби открыто. Доступен вход по IP и порту %d." % port)
 	return OK
 
@@ -74,7 +80,8 @@ func _reset() -> void:
 	hosting = false
 	playing = false
 	seats.clear()
-	preferences.clear()
+	voting = false
+	_ballots.clear()
 	accumulator = 0.0
 	command_quota.clear()
 	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
@@ -82,30 +89,26 @@ func _reset() -> void:
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 
 
-func set_preference(role: String) -> void:
-	if playing or role not in ["elf", "troll"]:
+func _peer_changed(peer_id: int) -> void:
+	if not hosting or playing:
 		return
-	local_preference = role
-	if hosting:
-		preferences[1] = role
-		_announce_preferences()
-	elif online and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
-		_prefer_role.rpc_id(1, role)
-
-
-func _peer_changed(_peer_id: int) -> void:
-	if hosting and not playing:
-		_announce_preferences()
+	if voting:
+		_open_vote.rpc_id(peer_id, _vote_round)
+		_refresh_vote.call_deferred()
+	else:
+		_announce_lobby()
 
 
 func _peer_left(peer_id: int) -> void:
-	preferences.erase(peer_id)
 	if not hosting:
 		return
 	if playing and seats.has(peer_id):
 		_seat_left.rpc(int(seats[peer_id]))
+	elif voting:
+		_ballots.erase(peer_id)
+		_refresh_vote.call_deferred()
 	elif not playing:
-		_announce_preferences.call_deferred()
+		_announce_lobby.call_deferred()
 
 
 @rpc("authority", "call_local", "reliable")
@@ -115,20 +118,7 @@ func _seat_left(player: int) -> void:
 
 
 func _connected() -> void:
-	lobby_changed.emit("Подключено. Выбери роль и дождись старта.")
-	if not local_preference.is_empty():
-		_prefer_role.rpc_id(1, local_preference)
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _prefer_role(role: String) -> void:
-	if not hosting or playing or role not in ["elf", "troll"]:
-		return
-	var peer_id := multiplayer.get_remote_sender_id()
-	if not multiplayer.get_peers().has(peer_id):
-		return
-	preferences[peer_id] = role
-	_announce_preferences()
+	lobby_changed.emit("Подключено. Дождись начала голосования.")
 
 
 func _lobby_members() -> PackedInt32Array:
@@ -138,27 +128,18 @@ func _lobby_members() -> PackedInt32Array:
 	return people
 
 
-func _announce_preferences() -> void:
-	if not hosting or playing:
-		return
-	var people := _lobby_members()
-	var ready := 0
-	var volunteers := 0
-	for id: int in people:
-		if preferences.has(id):
-			ready += 1
-			if preferences[id] == "troll":
-				volunteers += 1
-	var message := "Выбрали роль: %d/%d   ·   Хотят тролля: %d" % [ready, people.size(), volunteers]
-	lobby_changed.emit(message)
-	if people.size() > 1:
-		_share_preferences.rpc(message)
+func _announce_lobby() -> void:
+	if hosting and not playing and not voting:
+		_show_lobby_size.rpc(_lobby_members().size())
 
 
-@rpc("authority", "call_remote", "reliable")
-func _share_preferences(message: String) -> void:
-	if online and not playing:
-		lobby_changed.emit(message)
+@rpc("authority", "call_local", "reliable")
+func _show_lobby_size(count: int) -> void:
+	if online and not playing and not voting:
+		var message := "ожидание игроков"
+		if count > 1:
+			message = "можно начать сессию" if hosting else "ожидание начала голосования"
+		lobby_changed.emit("В лобби %d/7 · %s" % [count, message])
 
 
 func _connection_failed() -> void:
@@ -176,12 +157,119 @@ func _server_disconnected() -> void:
 
 
 func can_start() -> bool:
-	if not hosting or playing or multiplayer.get_peers().is_empty():
+	return hosting and not playing and not voting and not multiplayer.get_peers().is_empty()
+
+
+func begin_voting(participants: int, seed_value: int) -> bool:
+	if not can_start():
 		return false
-	for id: int in _lobby_members():
-		if not preferences.has(id):
-			return false
+	_participants = clampi(participants, 3, 7)
+	_vote_seed = seed_value
+	_ballots.clear()
+	multiplayer.multiplayer_peer.refuse_new_connections = true
+	discovery.stop_advertising()
+	_open_vote.rpc(_vote_round + 1)
+	_refresh_vote()
 	return true
+
+
+@rpc("authority", "call_local", "reliable")
+func _open_vote(round_id: int) -> void:
+	if online and not playing:
+		_vote_round = round_id
+		voting = true
+		voting_opened.emit()
+
+
+func submit_ballot(role: String, map_id: String) -> bool:
+	if not voting or not _valid_ballot(role, map_id):
+		return false
+	if hosting:
+		return _record_ballot(1, role, map_id)
+	if multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		return false
+	_request_ballot.rpc_id(1, _vote_round, role, map_id)
+	return true
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_ballot(round_id: int, role: String, map_id: String) -> void:
+	if hosting and round_id == _vote_round:
+		_record_ballot(multiplayer.get_remote_sender_id(), role, map_id)
+
+
+func _valid_ballot(role: String, map_id: String) -> bool:
+	return role in ["elf", "troll"] and map_presets.has(map_id)
+
+
+func _record_ballot(peer_id: int, role: String, map_id: String) -> bool:
+	if not hosting or not voting or not _valid_ballot(role, map_id) or _ballots.has(peer_id):
+		return false
+	if peer_id != 1 and not multiplayer.get_peers().has(peer_id):
+		return false
+	_ballots[peer_id] = {"role": role, "map": map_id}
+	_refresh_vote()
+	return true
+
+
+func _refresh_vote() -> void:
+	if not hosting or not voting:
+		return
+	var people := _lobby_members()
+	if people.size() < 2:
+		cancel_voting()
+		return
+	var counts := {}
+	var roles := {}
+	for id: int in people:
+		if not _ballots.has(id):
+			continue
+		var ballot: Dictionary = _ballots[id]
+		var map_id: String = ballot["map"]
+		counts[map_id] = int(counts.get(map_id, 0)) + 1
+		roles[id] = ballot["role"]
+	_update_vote.rpc(counts, roles.size(), people.size())
+	if roles.size() == people.size():
+		_start_voted_match(people, roles, counts)
+
+
+@rpc("authority", "call_local", "reliable")
+func _update_vote(counts: Dictionary, submitted: int, total: int) -> void:
+	if voting:
+		voting_updated.emit(counts, submitted, total)
+
+
+func cancel_voting() -> void:
+	if not hosting or not voting:
+		return
+	_ballots.clear()
+	multiplayer.multiplayer_peer.refuse_new_connections = false
+	discovery.advertise(discovery.game_port, discovery.lobby_name)
+	_close_vote.rpc()
+	_announce_lobby()
+
+
+@rpc("authority", "call_local", "reliable")
+func _close_vote() -> void:
+	voting = false
+	lobby_changed.emit("Запуск сессии отменён. Лобби открыто.")
+
+
+func choose_map(counts: Dictionary, seed_value: int) -> String:
+	var maps := map_presets.keys()
+	maps.sort()
+	var best := -1
+	var leaders: Array[String] = []
+	for map_id: String in maps:
+		var count := int(counts.get(map_id, 0))
+		if count > best:
+			best = count
+			leaders.clear()
+		if count == best:
+			leaders.append(map_id)
+	var random := RandomNumberGenerator.new()
+	random.seed = hash([seed_value, "map"])
+	return leaders[random.randi_range(0, leaders.size() - 1)]
 
 
 func assign_roles(people: PackedInt32Array, selected_roles: Dictionary, seed_value: int) -> Dictionary:
@@ -203,19 +291,14 @@ func assign_roles(people: PackedInt32Array, selected_roles: Dictionary, seed_val
 	return roles
 
 
-func begin(map_id: String, participants: int, seed_value: int) -> bool:
-	if not can_start():
-		return false
-	var people := _lobby_members()
+func _start_voted_match(people: PackedInt32Array, roles: Dictionary, counts: Dictionary) -> void:
 	var config := {
-		"map": map_id, "seed": seed_value, "roles": assign_roles(people, preferences, seed_value),
-		"bots": maxi(0, clampi(participants, 3, 7) - people.size()),
+		"map": choose_map(counts, _vote_seed), "seed": _vote_seed, "roles": assign_roles(people, roles, _vote_seed),
+		"bots": maxi(0, _participants - people.size()),
 		"extra_humans": people.size() - 2
 	}
-	multiplayer.multiplayer_peer.refuse_new_connections = true
-	discovery.stop_advertising()
+	_ballots.clear()
 	_begin_match.rpc(config)
-	return true
 
 
 @rpc("authority", "call_local", "reliable")
@@ -223,6 +306,7 @@ func _begin_match(config: Dictionary) -> void:
 	seats = config["roles"]
 	if not seats.has(multiplayer.get_unique_id()):
 		return
+	voting = false
 	playing = true
 	launch.emit(config)
 

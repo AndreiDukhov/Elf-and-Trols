@@ -15,12 +15,12 @@ var _next_query: int
 
 func advertise(port: int, title: String) -> bool:
 	stop_advertising()
+	game_port = port
+	lobby_name = title.left(38)
 	var socket := PacketPeerUDP.new()
 	if socket.bind(DISCOVERY_PORT, "0.0.0.0") != OK:
 		return false
 	_server = socket
-	game_port = port
-	lobby_name = title.left(38)
 	_lobby_id = "%d-%d" % [Time.get_ticks_usec(), randi()]
 	return true
 

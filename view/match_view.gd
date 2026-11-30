@@ -41,6 +41,7 @@ var building_queue := BuildingQueue.new()
 @export var map_id: String = "small"
 @export var online_match: bool = false
 @export var extra_humans: int = 0
+@export_enum("Эльф:1", "Тролль:2") var starting_player: int = 1
 
 var terrain_view: TerrainView
 var construction_markers: Dictionary = {}
@@ -124,9 +125,8 @@ func _ready() -> void:
 	combat_sounds = MatchSounds.new()
 	add_child(ui_sounds)
 	add_child(combat_sounds)
-	if online_match:
-		active_player = get_node("/root/LanSession").local_player()
-		selected_player = active_player
+	active_player = get_node("/root/LanSession").local_player() if online_match else starting_player
+	selected_player = active_player
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/prototype.json"))
 	simulation = MatchState.new(data, bot_count, map_seed, map_id, extra_humans)
 	var local_unit: Unit = simulation.units[active_player]
@@ -169,7 +169,12 @@ func _ready() -> void:
 	_make_units()
 	_make_indicators()
 	_refresh_view(0.0)
-	$HUD/Status.text = "Сетевой матч" if online_match else "%s — ратуша · %s — очередь" % [preferences.binding_label("hall"), preferences.binding_label("queue")]
+	if online_match:
+		var presets: Dictionary = data["map"]["presets"]
+		var preset: Dictionary = presets.get(map_id, presets["small"])
+		$HUD/Status.text = "Карта по итогам голосования · %s" % preset["name"]
+	else:
+		$HUD/Status.text = "%s — ратуша · %s — очередь" % [preferences.binding_label("hall"), preferences.binding_label("queue")]
 
 
 func _process(delta: float) -> void:
