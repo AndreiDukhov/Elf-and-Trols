@@ -105,6 +105,11 @@ var route_mesh := ImmediateMesh.new()
 
 
 func _ready() -> void:
+	if online_match:
+		lan.closed.connect(_network_closed)
+		if not lan.online:
+			_network_closed(lan.match_error)
+			return
 	for control: Control in $HUD.get_children():
 		control.theme = StoneSkin.theme()
 	$HUD/Dock.add_theme_stylebox_override("panel", StoneSkin.panel(0, true))
@@ -169,7 +174,6 @@ func _ready() -> void:
 		var presets: Dictionary = data["map"]["presets"]
 		var preset: Dictionary = presets.get(map_id, presets["small"])
 		lan.match_started.connect(_network_started.bind(preset["name"]))
-		lan.closed.connect(_network_closed)
 		lan.command_rejected.connect(_network_rejected)
 		$HUD/Status.text = "Ждём загрузки карты у всех игроков…"
 		lan.attach(simulation)
@@ -2125,6 +2129,8 @@ func _network_started(map_name: String) -> void:
 func _network_closed(message: String) -> void:
 	$HUD/Status.text = message
 	set_process(false)
+	set_process_input(false)
+	set_process_unhandled_input(false)
 	online_match = false
 	get_tree().change_scene_to_file.call_deferred("res://view/menu.tscn")
 

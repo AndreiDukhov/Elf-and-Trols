@@ -3,6 +3,7 @@ extends Node
 const LanDiscovery := preload("res://network/lan_discovery.gd")
 const MatchState := preload("res://simulation/match_state.gd")
 const MAP_LOAD_TIMEOUT_MS := 60_000
+const START_DELAY_SECONDS := 5
 
 signal lobby_changed(message: String)
 signal voting_opened()
@@ -25,6 +26,9 @@ var loading := false
 var match_error := ""
 var _loaded_peers: Dictionary = {}
 var _load_deadline: int = 0
+var _start_deadline: int
+var _start_seconds: int = 0
+var _start_config: Dictionary = {}
 var _ballots: Dictionary = {}
 var _vote_round := 0
 var _vote_seed: int
@@ -54,6 +58,7 @@ func host(port: int, title: String = "Лобби") -> Error:
 		return error
 	hosting = true
 	online = true
+	match_error = ""
 	multiplayer.multiplayer_peer = peer
 	var advertised := discovery.advertise(port, title)
 	lobby_changed.emit("Лобби открыто   ·   UDP %d" % port if advertised else "Лобби открыто. Доступен вход по IP и порту %d." % port)
@@ -68,6 +73,7 @@ func join(address: String, port: int) -> Error:
 	if error != OK:
 		return error
 	online = true
+	match_error = ""
 	multiplayer.multiplayer_peer = peer
 	lobby_changed.emit("Подключение к %s…" % address)
 	return OK
@@ -88,6 +94,8 @@ func _reset() -> void:
 	seats.clear()
 	voting = false
 	loading = false
+	_start_seconds = 0
+	_start_config.clear()
 	_loaded_peers.clear()
 	_ballots.clear()
 	accumulator = 0.0
@@ -113,7 +121,7 @@ func _peer_left(peer_id: int) -> void:
 	if playing and seats.has(peer_id):
 		_seat_left.rpc(int(seats[peer_id]))
 	elif loading and seats.has(peer_id):
-		_end_with_error("Игрок отключился во время загрузки карты")
+		_end_with_error("Игрок отключился перед стартом матча")
 	elif voting:
 		_ballots.erase(peer_id)
 		_refresh_vote.call_deferred()
@@ -162,13 +170,10 @@ func _server_disconnected() -> void:
 
 
 func _end_with_error(message: String) -> void:
-	var had_map := state != null
 	_reset()
-	if had_map:
-		match_error = message
-		closed.emit(message)
-	else:
-		lobby_changed.emit(message)
+	match_error = message
+	lobby_changed.emit(message)
+	closed.emit(message)
 
 
 func can_start() -> bool:
@@ -327,9 +332,28 @@ func _prepare_match(round_id: int, config: Dictionary) -> void:
 	voting = false
 	loading = true
 	_loaded_peers.clear()
+	_start_config = config
+	_start_deadline = Time.get_ticks_msec() + START_DELAY_SECONDS * 1000
+	_show_start_countdown(round_id, START_DELAY_SECONDS)
+
+
+@rpc("authority", "call_local", "reliable")
+func _show_start_countdown(round_id: int, seconds: int) -> void:
+	if not loading or round_id != _vote_round or _start_config.is_empty():
+		return
+	_start_seconds = seconds
+	lobby_changed.emit("Матч начнётся через %d с" % seconds)
+
+
+@rpc("authority", "call_local", "reliable")
+func _begin_map_load(round_id: int) -> void:
+	if not loading or round_id != _vote_round or _start_config.is_empty():
+		return
+	var config := _start_config
+	_start_config = {}
+	_start_seconds = 0
 	_load_deadline = Time.get_ticks_msec() + MAP_LOAD_TIMEOUT_MS
 	lobby_changed.emit("Загрузка карты…")
-	# Let the network poll finish before building the 3D scene.
 	_load_scene.call_deferred(round_id, config)
 
 
@@ -347,7 +371,7 @@ func attach(simulation: MatchState) -> void:
 
 
 func _report_map_loaded(round_id: int) -> void:
-	if not loading or state == null or round_id != _vote_round:
+	if not loading or _start_seconds > 0 or state == null or round_id != _vote_round:
 		return
 	if hosting:
 		_accept_map_loaded(1)
@@ -357,7 +381,7 @@ func _report_map_loaded(round_id: int) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _map_loaded(round_id: int) -> void:
-	if hosting and loading and round_id == _vote_round:
+	if hosting and loading and _start_seconds == 0 and round_id == _vote_round:
 		_accept_map_loaded(multiplayer.get_remote_sender_id())
 
 
@@ -380,8 +404,8 @@ func _activate_match(round_id: int) -> void:
 	match_started.emit()
 
 
-func fail_map_load() -> void:
-	_end_with_error("Не удалось загрузить карту")
+func fail_map_load(error: Error) -> void:
+	_end_with_error("Godot не открыл сцену матча (%s)" % error_string(error))
 
 
 func local_player() -> int:
@@ -402,8 +426,7 @@ func _process(delta: float) -> void:
 	if discovery.poll(players):
 		server_list_changed.emit()
 	if loading:
-		if Time.get_ticks_msec() >= _load_deadline:
-			_end_with_error("Истекло время ожидания загрузки карты у игроков")
+		_step_launch()
 		return
 	if not playing or not hosting or state == null or not state.winner.is_empty():
 		return
@@ -414,6 +437,19 @@ func _process(delta: float) -> void:
 		_frame_usec = Time.get_ticks_usec()
 		_advance.rpc(state.tick)
 		accumulator -= interval
+
+
+func _step_launch() -> void:
+	var now := Time.get_ticks_msec()
+	if _start_seconds > 0:
+		if hosting:
+			var seconds := ceili((_start_deadline - now) / 1000.0)
+			if seconds <= 0:
+				_begin_map_load.rpc(_vote_round)
+			elif seconds != _start_seconds:
+				_show_start_countdown.rpc(_vote_round, seconds)
+	elif now >= _load_deadline:
+		_end_with_error("Истекло время ожидания загрузки карты у игроков")
 
 
 @rpc("any_peer", "call_remote", "reliable")

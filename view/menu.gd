@@ -92,14 +92,13 @@ func _mount_match(bots: int, seed_value: int, map_id: String, networked: bool, o
 	match_view.online_match = networked
 	match_view.extra_humans = others
 	match_view.starting_player = starting_player
-	tree.root.add_child(match_view)
-	if networked and lan.state == null:
+	var error := tree.change_scene_to_node(match_view)
+	if error != OK:
 		match_view.queue_free()
-		lan.fail_map_load()
-		return
-	tree.current_scene = match_view
-	hide()
-	queue_free()
+		if networked:
+			lan.fail_map_load(error)
+		else:
+			_network_status("Godot не открыл сцену матча (%s)" % error_string(error))
 
 
 func _host() -> void:

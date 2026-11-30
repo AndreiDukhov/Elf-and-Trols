@@ -96,6 +96,7 @@ func open(is_networked: bool, is_host: bool = false) -> void:
 		count.visible = networked
 		count.text = "0"
 	_status.visible = networked
+	_status.add_theme_font_size_override("font_size", 14)
 	_status.text = "Выбери роль и проголосуй за карту"
 	set_submitted(false)
 	show()
@@ -103,6 +104,7 @@ func open(is_networked: bool, is_host: bool = false) -> void:
 
 func show_loading(message: String) -> void:
 	set_submitted(true)
+	_status.add_theme_font_size_override("font_size", 19)
 	_status.text = message
 	_back.text = "Покинуть лобби"
 
