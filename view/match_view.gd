@@ -9,6 +9,7 @@ const HunterStatusFx := preload("res://view/hunter_status_fx.gd")
 const HunterHud = preload("res://view/hunter_hud.gd")
 const HunterTrade = preload("res://view/hunter_trade.gd")
 const RtsIcon = preload("res://view/rts_icon.gd")
+const BuildingQueue = preload("res://view/building_queue.gd")
 const TacticsPanel = preload("res://view/tactics_panel.gd")
 const WorldHealth = preload("res://view/world_health.gd")
 const MatchSounds = preload("res://view/match_sounds.gd")
@@ -19,6 +20,7 @@ const StoneSkin = preload("res://view/stone_skin.gd")
 const IMPACT_HEARING_RADIUS := 16.0
 @onready var preferences: Node = get_node("/root/PlayerSettings")
 var settings: SettingsPanel
+var building_queue := BuildingQueue.new()
 
 @onready var camera: RtsCamera = $Camera3D
 @onready var edge_toggle: CheckButton = $HUD/EdgeScroll
@@ -107,6 +109,7 @@ func _ready() -> void:
 	for card: Control in [selection_card, hunter_hud, tactics, $HUD/Result]:
 		card.add_theme_stylebox_override("panel", StoneSkin.panel(12))
 	StoneSkin.title(info)
+	$HUD/Selection/Row/Details.add_child(building_queue)
 	_create_tower_hint()
 	selection_box = Panel.new()
 	selection_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -856,11 +859,10 @@ func _refresh_view(alpha: float) -> void:
 		last_shop_arrival = int(simulation.hunter_shop_arrival["tick"])
 		trade.open_shop(simulation.hunter_shop_arrival["shop"])
 	trade.refresh(play_trade)
-	var building: Dictionary = {}
-	if selected_building != null:
-		building = simulation.building_at(selected_building.get_meta("anchor"))
-	hunter_hud.refresh(active_player, selected_player, simulation.winner.is_empty() and active.health > 0.0, building,
+	var building_cell: Vector2i = selected_building.get_meta("anchor") if selected_building != null else Vector2i(-1, -1)
+	hunter_hud.refresh(active_player, selected_player, simulation.winner.is_empty() and active.health > 0.0, building_cell,
 		not selected_squad.is_empty() and selected_player != active_player)
+	building_queue.refresh(simulation, active_player, building_cell)
 	_update_selection_layout(troll_view)
 	if not simulation.winner.is_empty() and not $HUD/Result.visible:
 		_cancel_build()
@@ -1095,22 +1097,9 @@ func _show_building_card() -> void:
 		stats = "Лесорубы %d/%d" % [simulation.forestry.staff(anchor), simulation.forestry.capacity(simulation)]
 	elif kind == "repair":
 		stats += "\nИнженеры %d/3 · доступен T%d" % [simulation.engineer_count(int(building["owner"]), true), building["level"]]
-	var job: Dictionary = simulation.upgrades.get(anchor, {})
-	var queued: Array = simulation.building_orders.get(anchor, [])
-	var clear: Button = hunter_hud.building_actions["clear_building_queue"]
-	clear.visible = building["owner"] == active_player and (not queued.is_empty() or not job.is_empty())
-	clear.tooltip_text = "Отменить текущую работу и очередь · %s\nРесурсы за текущую работу вернутся." % preferences.binding_label("clear_queue")
-	if not queued.is_empty():
-		stats += "   ·   В очереди %d" % queued.size()
-		var reason := simulation.waiting_order_reason(anchor)
-		if not reason.is_empty():
-			stats += "\n" + reason
-	if not job.is_empty():
-		var time := float(job["remaining"]) / simulation.ticks_per_second
-		stats += "   ·   %.1f с" % time if time > 0.0 else "   ·   Выход занят"
-	elif building["owner"] == active_player:
+	if building["owner"] == active_player and not simulation.upgrades.has(anchor) and not simulation.building_orders.has(anchor):
 		var upgrade := simulation.building_order_info(active_player, anchor, "upgrade_building")
-		if upgrade["error"].is_empty():
+		if upgrade.has("price"):
 			stats += "   ·   След. уровень %s" % _upgrade_price_text(upgrade["price"])
 		elif kind == "wall" and int(building["level"]) < 6:
 			stats += "   ·   Ратуша %d ур." % ceili((float(building["level"]) + 1.0) * 0.5)
@@ -1404,10 +1393,10 @@ func _upgrade_presentation() -> Dictionary:
 	if building.get("owner") != active_player:
 		return view
 	var job := simulation.building_order_info(active_player, anchor, "upgrade_building")
-	if not job["error"].is_empty():
+	if not job.has("price"):
 		view["hint"] = job["error"]
 		return view
-	var definition: Dictionary = selected_building.get_meta("definition")
+	var definition: Dictionary = simulation.content["buildings"][job["building"]]
 	var price: Dictionary = job["price"]
 	var cost := _upgrade_price_text(price)
 	var effects := PackedStringArray()
@@ -1431,9 +1420,9 @@ func _upgrade_presentation() -> Dictionary:
 	if not effects.is_empty():
 		view["hint"] += "\n" + ", ".join(effects)
 	view["text"] = "Улучшить [%s] · %s" % [hotkey, cost]
-	view["disabled"] = false
-	if not simulation._can_pay(active_player, price):
-		view["hint"] += "\nЗаказ будет ждать ресурсов."
+	view["disabled"] = not job["error"].is_empty()
+	if view["disabled"]:
+		view["hint"] += "\n" + job["error"]
 	return view
 
 
@@ -1459,7 +1448,7 @@ func _submit_building_job(action: String, anchor: Vector2i, key: String = "") ->
 		$HUD/Status.text = job["error"]
 		return
 	var accepted := _send_command({"type": action, "cell": anchor, "key": key})
-	$HUD/Status.text = "Заказ принят" if accepted else "Очередь заполнена"
+	$HUD/Status.text = "Заказ принят" if accepted else "Заказ недоступен"
 
 
 func _building_mesh(kind: String) -> BoxMesh:

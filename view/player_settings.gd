@@ -58,16 +58,22 @@ func _load_bindings(file: ConfigFile) -> void:
 		elif code is int and (GameBindings.valid(code) or (code == 0 and can_clear_binding(id))):
 			bindings[id] = code
 	for id: String in migrated:
-		if not _conflicting_binding(id, bindings[id]).is_empty():
+		var occupied := occupied_bindings(id)
+		if occupied.has(bindings[id]):
 			var previous: int = LEGACY_PING_DEFAULTS[id]
-			bindings[id] = previous if _conflicting_binding(id, previous).is_empty() else 0
+			bindings[id] = previous if not occupied.has(previous) else 0
 
 
-func _conflicting_binding(id: String, code: int) -> String:
+func occupied_bindings(id: String) -> Dictionary:
+	var occupied: Dictionary = {}
 	for other: String in bindings:
-		if other != id and bindings[other] == code and not GameBindings.different_context(id, other):
-			return other
-	return ""
+		var code := int(bindings[other])
+		if other == id or code == 0 or GameBindings.different_context(id, other):
+			continue
+		var actions: PackedStringArray = occupied.get(code, PackedStringArray())
+		actions.append(binding_definitions[other][0])
+		occupied[code] = actions
+	return occupied
 
 
 func bind_action(id: String, event: InputEvent) -> String:
@@ -76,9 +82,9 @@ func bind_action(id: String, event: InputEvent) -> String:
 		return "Выбери клавишу или кнопку мыши"
 	if id in ["queue", "camera_drag", "select"] and code in [-MOUSE_BUTTON_WHEEL_UP, -MOUSE_BUTTON_WHEEL_DOWN, -MOUSE_BUTTON_WHEEL_LEFT, -MOUSE_BUTTON_WHEEL_RIGHT]:
 		return "Для этого действия нужна удерживаемая клавиша или кнопка"
-	var conflict := _conflicting_binding(id, code)
-	if not conflict.is_empty():
-		return "Уже назначено: " + str(binding_definitions[conflict][0])
+	var occupied := occupied_bindings(id)
+	if occupied.has(code):
+		return "%s уже используется — %s. Выбери другую кнопку." % [GameBindings.label(code), ", ".join(occupied[code])]
 	bindings[id] = code
 	changed.emit()
 	return ""

@@ -257,18 +257,19 @@ func refresh() -> void:
 func _job_button(button: Button, name: String, description: String, action: String, key: String) -> void:
 	var job := state.building_order_info(player, anchor, action, key)
 	var reason: String = job["error"]
-	var details := reason
-	if reason.is_empty():
+	var cost := ""
+	if job.has("price"):
 		var price: Dictionary = job["price"]
-		details = "%d з." % price["gold"]
+		cost = "%d з." % price["gold"]
 		if int(price["wood"]) > 0:
-			details += " · %d др." % price["wood"]
+			cost += " · %d др." % price["wood"]
 		if int(price["crystals"]) > 0:
-			details += " · %d кр." % price["crystals"]
-		if not state._can_pay(player, price):
-			details += " · ожидание ресурсов"
+			cost += " · %d кр." % price["crystals"]
+	var details := cost if reason.is_empty() else reason
 	button.text = "%s\n%s" % [name, details]
 	button.tooltip_text = "%s\n%s\n%s" % [name, description, details]
+	if not reason.is_empty() and not cost.is_empty():
+		button.tooltip_text += "\n" + cost
 	button.disabled = not reason.is_empty()
 
 

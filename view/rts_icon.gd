@@ -57,12 +57,14 @@ func _draw() -> void:
 				Vector2(27, 10), Vector2(27, 15), Vector2(32, 15), Vector2(32, 10), Vector2(38, 10),
 				Vector2(38, 22), Vector2(33, 24), Vector2(36, 40), Vector2(12, 40), Vector2(15, 24), Vector2(11, 22)], stone)
 			draw_rect(Rect2(22, 24, 4, 8), ink)
-		"camp", "shop":
+		"camp", "shop", "elf_shop":
 			draw_rect(Rect2(12, 22, 24, 16), warm.darkened(0.22))
 			_poly([Vector2(6, 24), Vector2(24, 9), Vector2(42, 24)], leaf)
 			draw_rect(Rect2(20, 27, 8, 11), ink)
-			if mark == "shop":
+			if mark != "camp":
 				draw_rect(Rect2(32, 26, 4, 6), warm.lightened(0.28))
+			if mark == "elf_shop":
+				draw_rect(Rect2(11, 20, 26, 4), Color("#cb795b"))
 		"gate", "lift":
 			draw_rect(Rect2(10, 13, 28, 25), warm.darkened(0.14))
 			for x: int in [16, 24, 32]:
@@ -83,6 +85,85 @@ func _draw() -> void:
 			draw_rect(Rect2(21, 28, 6, 12), warm.darkened(0.32))
 			_poly([Vector2(24, 7), Vector2(39, 34), Vector2(9, 34)], leaf.darkened(0.13))
 			_poly([Vector2(24, 7), Vector2(32, 23), Vector2(16, 23)], leaf)
+		"mine":
+			_line(Vector2(10, 39), Vector2(34, 11), warm)
+			draw_arc(Vector2(26, 23), 14, -2.2, 0.3, 16, stone, 5.0, true)
+			draw_circle(Vector2(32, 34), 6, warm, true, -1.0, true)
+		"crystal":
+			_poly([Vector2(12, 35), Vector2(10, 23), Vector2(24, 5), Vector2(37, 23), Vector2(32, 37), Vector2(23, 42)], Color("#ab90ec"))
+			_poly([Vector2(24, 5), Vector2(26, 24), Vector2(23, 42), Vector2(12, 35), Vector2(10, 23)], Color("#735fab"))
+			_line(Vector2(26, 24), Vector2(37, 23), Color("#d6beff"))
+		"research":
+			_poly([Vector2(5, 12), Vector2(16, 10), Vector2(24, 15), Vector2(32, 10), Vector2(43, 12), Vector2(43, 35), Vector2(32, 33), Vector2(24, 38), Vector2(16, 33), Vector2(5, 35)], Color("#e2c999"))
+			_line(Vector2(24, 16), Vector2(24, 35), warm.darkened(0.45))
+			for x: int in [8, 30]:
+				_line(Vector2(x, 20), Vector2(x + 9, 21), warm.darkened(0.45))
+				_line(Vector2(x, 26), Vector2(x + 9, 27), warm.darkened(0.45))
+		"repair":
+			_poly([Vector2(6, 14), Vector2(42, 14), Vector2(38, 22), Vector2(29, 24), Vector2(28, 31), Vector2(35, 33), Vector2(35, 38), Vector2(13, 38), Vector2(13, 33), Vector2(19, 31), Vector2(18, 24), Vector2(10, 22)], stone)
+			_line(Vector2(10, 15), Vector2(38, 15), stone.lightened(0.25))
+		"watch":
+			_poly([Vector2(8, 18), Vector2(37, 9), Vector2(40, 19), Vector2(13, 27)], warm)
+			_line(Vector2(24, 22), Vector2(16, 39), stone)
+			_line(Vector2(24, 22), Vector2(33, 39), stone)
+		"barracks", "hunter_camp":
+			var banner := Color("#b9654a") if mark == "hunter_camp" else Color("#5396bb")
+			draw_rect(Rect2(9, 27, 31, 12), stone.darkened(0.23))
+			for x: int in [9, 22, 35]:
+				draw_rect(Rect2(x, 22, 5, 7), stone)
+			_line(Vector2(19, 8), Vector2(19, 28), warm)
+			_poly([Vector2(20, 9), Vector2(40, 9), Vector2(34, 15), Vector2(40, 20), Vector2(20, 20)], banner)
+		"helmet":
+			_poly([Vector2(8, 24), Vector2(14, 12), Vector2(24, 7), Vector2(34, 12), Vector2(40, 24), Vector2(36, 38), Vector2(28, 38), Vector2(28, 27), Vector2(20, 27), Vector2(20, 38), Vector2(12, 38)], stone)
+			_line(Vector2(24, 9), Vector2(24, 24), warm)
+		"hammer":
+			_line(Vector2(13, 39), Vector2(34, 16), warm)
+			_poly([Vector2(14, 16), Vector2(24, 7), Vector2(40, 22), Vector2(31, 31)], stone)
+		"coins":
+			draw_circle(Vector2(18, 26), 11, warm.darkened(0.28), true, -1.0, true)
+			draw_circle(Vector2(29, 20), 11, warm, true, -1.0, true)
+			draw_arc(Vector2(29, 20), 7, 0, TAU, 20, warm.darkened(0.33), 2.0, true)
+		"rune":
+			_poly([Vector2(24, 6), Vector2(41, 24), Vector2(24, 42), Vector2(7, 24)], Color("#514471"))
+			var glow := Color("#d0a9f1")
+			_line(Vector2(24, 12), Vector2(24, 36), glow)
+			_line(Vector2(24, 24), Vector2(33, 16), glow)
+			_line(Vector2(24, 24), Vector2(15, 16), glow)
+		"orb":
+			draw_circle(Vector2(24, 24), 15, Color("#6f69b7"), true, -1.0, true)
+			draw_arc(Vector2(24, 24), 18, -2.7, 0.4, 20, Color("#d6beff"), 2.0, true)
+			draw_circle(Vector2(20, 19), 6, Color("#d6beff"), true, -1.0, true)
+		"poison_flask":
+			_poly([Vector2(18, 9), Vector2(30, 9), Vector2(28, 19), Vector2(38, 33), Vector2(34, 40), Vector2(14, 40), Vector2(10, 33), Vector2(20, 19)], Color("#81b696"))
+			draw_rect(Rect2(18, 8, 12, 5), warm)
+			draw_circle(Vector2(25, 31), 4, ink, true, -1.0, true)
+		"cannon":
+			draw_rect(Rect2(7, 16, 32, 11), stone)
+			draw_rect(Rect2(34, 13, 7, 17), stone.lightened(0.24))
+			draw_circle(Vector2(17, 32), 8, warm, true, -1.0, true)
+			draw_circle(Vector2(17, 32), 3, ink, true, -1.0, true)
+		"fire":
+			_poly([Vector2(27, 6), Vector2(38, 24), Vector2(37, 35), Vector2(28, 42), Vector2(17, 41), Vector2(10, 32), Vector2(12, 23), Vector2(19, 27)], Color("#e6814d"))
+			_poly([Vector2(26, 23), Vector2(32, 33), Vector2(26, 39), Vector2(19, 36)], Color("#ffd17e"))
+		"frost":
+			for arm: int in range(6):
+				var direction := Vector2.UP.rotated(arm * TAU / 6.0)
+				_line(Vector2(24, 24), Vector2(24, 24) + direction * 16, Color("#9edbf1"))
+		"arcane":
+			var spark := Color("#caa1ff")
+			_poly([Vector2(24, 5), Vector2(29, 19), Vector2(43, 24), Vector2(29, 29), Vector2(24, 43), Vector2(19, 29), Vector2(5, 24), Vector2(19, 19)], spark)
+			draw_circle(Vector2(24, 24), 5, Color("#f4dbff"), true, -1.0, true)
+		"poison":
+			_line(Vector2(10, 37), Vector2(35, 12), stone)
+			_poly([Vector2(17, 21), Vector2(40, 7), Vector2(27, 30)], Color("#a5cb54"))
+			draw_circle(Vector2(32, 33), 4, Color("#a5cb54"), true, -1.0, true)
+		"paw":
+			for toe: Vector2 in [Vector2(11, 21), Vector2(19, 13), Vector2(29, 13), Vector2(37, 21)]:
+				draw_circle(toe, 4.5, warm, true, -1.0, true)
+			_poly([Vector2(24, 23), Vector2(34, 31), Vector2(35, 37), Vector2(29, 40), Vector2(24, 37), Vector2(19, 40), Vector2(13, 37), Vector2(14, 31)], warm)
+		"crown":
+			_poly([Vector2(8, 12), Vector2(18, 22), Vector2(24, 8), Vector2(30, 22), Vector2(40, 12), Vector2(35, 36), Vector2(13, 36)], warm)
+			draw_circle(Vector2(24, 28), 3.5, Color("#a75153"), true, -1.0, true)
 
 
 func _poly(points: Array, color: Color) -> void:

@@ -15,8 +15,12 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 	var running: Dictionary = state.upgrades.get(cell, {}) if projected else {}
 	if projected:
 		level += int(running.get("job") == "upgrade")
+		if action == "upgrade_building" and running.get("job") == "specialize":
+			kind = running["key"]
 		for order: Dictionary in pending:
-			level += int(order["type"] in ["upgrade_building", "upgrade_camp"])
+			level += int(order["job"] == "upgrade")
+			if action == "upgrade_building" and order["job"] == "specialize":
+				kind = order["key"]
 	var definition: Dictionary = state.content["buildings"][kind]
 	var duration: int = state.upgrade_duration()
 	var price: Dictionary
@@ -131,7 +135,8 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 			price = state._price(item)
 		_:
 			return {"error": "Неизвестный заказ"}
-	return {"error": "", "job": job, "key": key, "remaining": duration, "price": price, "owner": owner}
+	return {"error": "", "type": action, "job": job, "key": key, "remaining": duration, "duration": duration,
+		"price": price, "owner": owner, "building": kind, "level": level + int(job == "upgrade")}
 
 
 static func _requirement_error(state, owner: int, requirements: Dictionary) -> String:

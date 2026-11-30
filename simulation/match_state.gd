@@ -12,6 +12,7 @@ const UNIT_ORDERS := ["move_to", "attack", "gather_wood", "repair", "visit_shop"
 	"build_structure", "place_wall", "remove_wall", "build_tower", "build_gate", "build_camp"]
 const BUILDING_ORDERS := ["research", "upgrade_building", "upgrade_camp", "specialize", "hire_engineer", "hire_woodcutter", "elf_purchase", "hire_infantry", "hire_wolf", "hire_champion"]
 const ORDER_LIMIT := 32
+const BUILDING_QUEUE_LIMIT := 10
 const HALF_MAX_PRICE := 0x3fff_ffff_ffff_ffff
 
 
@@ -28,6 +29,7 @@ var research: Dictionary = {}
 var repair_orders: Dictionary = {}
 var unit_orders: Dictionary = {}
 var building_orders: Dictionary = {}
+var _research_order_id := 0
 var hunter_shop_arrival: Dictionary = {}
 var _hunter_shop_order: String = ""
 var alerts: Dictionary = {}
@@ -488,7 +490,7 @@ func _remove_building(anchor: Vector2i) -> void:
 		for x: int in range(area.size.x):
 			_occupied.erase(anchor + Vector2i(x, z))
 	upgrades.erase(anchor)
-	building_orders.erase(anchor)
+	_refund_waiting_orders(anchor)
 	_building_income_remainders.erase(anchor)
 	if buildings[anchor]["kind"] == "mill":
 		forestry.remove_mill(anchor)
@@ -793,13 +795,28 @@ func best_building_level(player_id: int, kind: String) -> int:
 
 
 func building_order_info(player: int, cell: Vector2i, action: String, key: String = "") -> Dictionary:
-	return Development.plan(self, player, building_anchor(cell), action, key, true)
+	var anchor := building_anchor(cell)
+	var info := Development.plan(self, player, anchor, action, key, true)
+	if not info["error"].is_empty():
+		return info
+	var waiting: Array = building_orders.get(anchor, [])
+	if waiting.size() + int(upgrades.has(anchor)) >= BUILDING_QUEUE_LIMIT:
+		info["error"] = "Очередь заполнена · %d заказов" % BUILDING_QUEUE_LIMIT
+	elif not _can_pay(player, info["price"]):
+		info["error"] = "Не хватает ресурсов"
+	return info
 
 
 func _queue_building_order(player: int, cell: Vector2i, command: Dictionary) -> bool:
 	var info := building_order_info(player, cell, command["type"], str(command.get("key", "")))
-	if not info["error"].is_empty() or not _append_order(building_orders, cell, command):
+	if not info["error"].is_empty():
 		return false
+	var orders: Array = building_orders.get_or_add(cell, [])
+	_pay(player, info["price"])
+	if info["job"] == "research":
+		_research_order_id += 1
+		info["research_order_id"] = _research_order_id
+	orders.append(info)
 	_start_building_order(cell)
 	return true
 
@@ -807,7 +824,7 @@ func _queue_building_order(player: int, cell: Vector2i, command: Dictionary) -> 
 func _clear_building_queue(player: int, cell: Vector2i) -> bool:
 	if buildings.get(cell, {}).get("owner") != player:
 		return false
-	var cleared := building_orders.erase(cell)
+	var cleared := _refund_waiting_orders(cell)
 	var job: Dictionary = upgrades.get(cell, {})
 	if not job.is_empty():
 		_pay(player, job["price"], -1)
@@ -816,30 +833,33 @@ func _clear_building_queue(player: int, cell: Vector2i) -> bool:
 	return cleared
 
 
+func _refund_waiting_orders(cell: Vector2i) -> bool:
+	for order: Dictionary in building_orders.get(cell, []):
+		_pay(order["owner"], order["price"], -1)
+	return building_orders.erase(cell)
+
+
 func _start_building_order(cell: Vector2i) -> void:
 	if upgrades.has(cell):
 		return
 	var orders: Array = building_orders[cell]
-	var command: Dictionary = orders.front()
-	var owner := int(buildings[cell]["owner"])
-	var action: String = command["type"]
-	var key := str(command.get("key", ""))
-	if action == "research" and _research_in_progress(owner, key):
+	var order: Dictionary = orders.front()
+	var owner: int = order["owner"]
+	var action: String = order["type"]
+	var key: String = order["key"]
+	if not _research_wait_reason(order).is_empty():
 		return
 	if action == "hire_champion" and not can_recruit_champion(int(key)):
-		orders.pop_front()
-		if orders.is_empty():
-			building_orders.erase(cell)
-		return
-	var job := Development.plan(self, owner, cell, action, key)
-	if not job["error"].is_empty() or not _can_pay(owner, job["price"]):
-		return
-	if action == "elf_purchase":
-		if not _base_action(owner, action, cell, key):
-			return
+		_pay(owner, order["price"], -1)
 	else:
-		_pay(owner, job["price"])
-		upgrades[cell] = job
+		var info := Development.plan(self, owner, cell, action, key)
+		if not info["error"].is_empty():
+			return
+		if action == "elf_purchase":
+			if not _base_action(owner, action, cell, key):
+				return
+		else:
+			upgrades[cell] = order
 	orders.pop_front()
 	if orders.is_empty():
 		building_orders.erase(cell)
@@ -851,14 +871,13 @@ func waiting_order_reason(cell: Vector2i) -> String:
 	var order: Dictionary = building_orders[cell][0]
 	var owner := int(buildings[cell]["owner"])
 	var action: String = order["type"]
-	var key := str(order.get("key", ""))
-	if action == "research" and _research_in_progress(owner, key):
-		return "Такое исследование уже идёт"
+	var key: String = order["key"]
+	var reason := _research_wait_reason(order)
+	if not reason.is_empty():
+		return reason
 	var info := Development.plan(self, owner, cell, action, key)
 	if not info["error"].is_empty():
 		return info["error"]
-	if not _can_pay(owner, info["price"]):
-		return "Не хватает ресурсов"
 	return "Подойди к лавке" if action == "elf_purchase" else ""
 
 
@@ -920,7 +939,7 @@ func spawn_crew_unit(cell: Vector2i, speed: float, health: float) -> Unit:
 
 
 func upgrade_cost(player_id: int, cell: Vector2i) -> int:
-	var info := building_order_info(player_id, cell, "upgrade_building")
+	var info := Development.plan(self, player_id, building_anchor(cell), "upgrade_building", "", true)
 	return int(info["price"]["gold"]) if info["error"].is_empty() else -1
 
 
@@ -1641,7 +1660,7 @@ func _order_bot_upgrade(player_id: int, cell: Vector2i, action: String) -> void:
 	if upgrades.has(cell) or building_orders.has(cell):
 		return
 	var job := building_order_info(player_id, cell, action)
-	if job["error"].is_empty() and _can_pay(player_id, job["price"]):
+	if job["error"].is_empty():
 		apply_command(player_id, {"type": action, "cell": cell})
 
 
@@ -1972,11 +1991,22 @@ func _craft(hunter: Unit, item: String) -> bool:
 	return true
 
 
-func _research_in_progress(player_id: int, key: String) -> bool:
+func _research_wait_reason(order: Dictionary) -> String:
+	if order["job"] != "research":
+		return ""
+	var owner: int = order["owner"]
+	var key: String = order["key"]
 	for job: Dictionary in upgrades.values():
-		if job.get("key") == key and job.get("owner") == player_id:
-			return true
-	return false
+		if job["job"] == "research" and job["owner"] == owner and job["key"] == key:
+			return "Такое исследование уже идёт"
+	# Repeat research prices follow the order in which the player booked them.
+	for waiting: Array in building_orders.values():
+		for earlier: Dictionary in waiting:
+			if earlier["job"] != "research" or earlier["owner"] != owner or earlier["key"] != key:
+				continue
+			if earlier["research_order_id"] < order["research_order_id"]:
+				return "Ожидает предыдущего ранга"
+	return ""
 
 
 func _base_action(player_id: int, action: String, cell: Vector2i, key: String) -> bool:
@@ -2001,9 +2031,6 @@ func _base_action(player_id: int, action: String, cell: Vector2i, key: String) -
 			var item: Dictionary = content["elf_supplies"].get(key, {})
 			if item.is_empty() or unit.position.distance_to(hunter_building_point(anchor, "elf_shop")) > 3.25:
 				return false
-			var price := _price(item)
-			if not _can_pay(player_id, price):
-				return false
 			var power := float(item["power"])
 			match key:
 				"heal":
@@ -2013,7 +2040,6 @@ func _base_action(player_id: int, action: String, cell: Vector2i, key: String) -
 				"ward", "tools":
 					var effect := "shield" if key == "ward" else "tools"
 					unit.apply_effect(effect, power, tick + _ticks(float(item["duration"])))
-			_pay(player_id, price)
 			_effect("item", unit.position, 1.5, player_id)
 			return true
 	return false

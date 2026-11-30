@@ -3,11 +3,13 @@ extends ColorRect
 signal dismissed
 
 const StoneSkin := preload("res://view/stone_skin.gd")
+const GameBindings := preload("res://view/game_bindings.gd")
 
 var preferences: Node
 var fields: Dictionary = {}
 var binding_buttons: Dictionary = {}
 var binding_notice: Label
+var occupied_keys: Label
 var capturing: String = ""
 
 
@@ -51,6 +53,11 @@ func _ready() -> void:
 	tabs.set_tab_title(1, "Клавиши и мышь")
 	binding_notice = _label(controls, "", 13)
 	binding_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	occupied_keys = _label(controls, "", 13)
+	occupied_keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	occupied_keys.mouse_filter = Control.MOUSE_FILTER_PASS
+	occupied_keys.add_theme_color_override("font_color", Color("#eac297"))
+	occupied_keys.hide()
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size.y = 322
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -110,12 +117,14 @@ func _input(event: InputEvent) -> void:
 		return
 	if not capturing.is_empty() and (event is InputEventKey or event is InputEventMouseButton) and event.is_pressed() and not event.is_echo():
 		var id := capturing
-		capturing = ""
 		var reason: String
-		if event is InputEventKey and event.keycode == KEY_ESCAPE and id != "cancel":
+		if GameBindings.code(event) == KEY_ESCAPE and id != "cancel":
+			capturing = ""
 			reason = "Назначение отменено."
 		else:
 			reason = preferences.bind_action(id, event)
+			if reason.is_empty():
+				capturing = ""
 		binding_notice.text = "Назначено: %s" % preferences.binding_label(id) if reason.is_empty() else reason
 		_refresh()
 		get_viewport().set_input_as_handled()
@@ -145,6 +154,7 @@ func _reset() -> void:
 
 
 func _refresh() -> void:
+	_refresh_occupied_keys()
 	for id: String in binding_buttons:
 		binding_buttons[id].text = "Нажми…" if capturing == id else preferences.binding_label(id)
 	for key: String in fields:
@@ -153,6 +163,22 @@ func _refresh() -> void:
 			field.set_value_no_signal(float(preferences.values[key]))
 		elif field is BaseButton:
 			field.set_pressed_no_signal(bool(preferences.values[key]))
+
+
+func _refresh_occupied_keys() -> void:
+	if capturing.is_empty():
+		occupied_keys.hide()
+		return
+	var occupied: Dictionary = preferences.occupied_bindings(capturing)
+	var labels := PackedStringArray()
+	var actions := PackedStringArray()
+	for code: int in occupied:
+		var label := GameBindings.label(code)
+		labels.append(label)
+		actions.append("%s — %s" % [label, ", ".join(occupied[code])])
+	occupied_keys.text = "Занятые кнопки\n" + " · ".join(labels)
+	occupied_keys.tooltip_text = "\n".join(actions)
+	occupied_keys.visible = not occupied.is_empty()
 
 
 func _label(parent: Control, content: String, font_size: int) -> Label:

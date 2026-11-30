@@ -121,8 +121,9 @@ func _icon_cell(parent: GridContainer, mark: String, shortcut: String, height: i
 	return {"button": button, "icon": icon, "badge": badge, "hotkey": hotkey}
 
 
-func refresh(player_id: int, selected_id: int, enabled: bool, building: Dictionary, squad_only: bool = false) -> void:
+func refresh(player_id: int, selected_id: int, enabled: bool, building_cell: Vector2i, squad_only: bool = false) -> void:
 	visible = enabled
+	var building: Dictionary = state.buildings.get(building_cell, {})
 	var troll := player_id == 2
 	var show_building: bool = not building.is_empty() and (not troll or building.get("kind") == "hunter_camp")
 	var hero_controls := state.warband.champions.has(player_id)
@@ -138,7 +139,7 @@ func refresh(player_id: int, selected_id: int, enabled: bool, building: Dictiona
 		hotkey.text = bindings.binding_label(shortcut)
 	building_panel.visible = show_building
 	if show_building:
-		_refresh_building_actions(player_id, building)
+		_refresh_building_actions(player_id, building, building_cell)
 	stats_grid.visible = selected_id != 0
 	if selected_id != 0:
 		var visible_stats := ["move", "mana", "work"]
@@ -180,7 +181,7 @@ func _building_action(key: String, text: String) -> void:
 	building_actions[key] = button
 
 
-func _refresh_building_actions(player_id: int, building: Dictionary) -> void:
+func _refresh_building_actions(player_id: int, building: Dictionary, cell: Vector2i) -> void:
 	var owner := int(building["owner"])
 	var kind: String = building["kind"]
 	var own := owner == player_id
@@ -193,7 +194,10 @@ func _refresh_building_actions(player_id: int, building: Dictionary) -> void:
 	building_actions["infantry_menu"].visible = own and kind == "barracks"
 	building_actions["champion_menu"].visible = own and kind == "barracks" and int(building["level"]) >= 3
 	building_actions["wolf_menu"].visible = own and kind == "hunter_camp"
-	building_actions["clear_building_queue"].hide()
+	var clear: Button = building_actions["clear_building_queue"]
+	clear.visible = own and (state.upgrades.has(cell) or state.building_orders.has(cell))
+	if clear.visible:
+		clear.tooltip_text = "Отменить текущую работу и очередь · %s\nРесурсы за все отменённые заказы вернутся." % bindings.binding_label("clear_queue")
 	building_actions["woodcutter_menu"].visible = own and kind == "mill"
 	building_actions["shop_menu"].visible = own and kind == "elf_shop"
 
