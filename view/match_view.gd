@@ -16,6 +16,7 @@ const Unit = preload("res://simulation/unit_state.gd")
 const RtsCamera = preload("res://view/rts_camera.gd")
 const SettingsPanel = preload("res://view/settings_panel.gd")
 const StoneSkin = preload("res://view/stone_skin.gd")
+const IMPACT_HEARING_RADIUS := 16.0
 @onready var preferences: Node = get_node("/root/PlayerSettings")
 var settings: SettingsPanel
 
@@ -45,7 +46,9 @@ var remembered_bodies: Dictionary = {}
 var income_popups: Dictionary = {}
 var ui_sounds: MatchSounds
 var combat_sounds: MatchSounds
-var last_combat_audio_tick: int = -1
+var last_tower_audio_tick: int = -1
+var last_combat_audio_id: int = 0
+var last_hunter_level: int = 1
 var tree_mesh := BoxMesh.new()
 
 var shop_mesh := BoxMesh.new()
@@ -136,6 +139,7 @@ func _ready() -> void:
 	portrait.framed = true
 	_make_construction()
 	trade.configure(simulation)
+	trade.artifact_drag_started.connect(ui_sounds.play_effect.bind("artifact_drag"))
 	hunter_hud.configure(simulation, $HUD/Selection/Row/Details/StatIcons)
 	hunter_hud.cast_requested.connect(func(key: String) -> void: _begin_ability(key, preferences.binding_held("queue")))
 	hunter_hud.action_requested.connect(_elf_panel_action)
@@ -719,6 +723,9 @@ func _add_body(shape: Shape3D, fallback: Mesh, material: Material, definition: D
 	var body := StaticBody3D.new()
 	body.set_meta("definition", definition)
 	add_child(body)
+	if kind == "gate":
+		SceneDetails.make_gate(body, (fallback as BoxMesh).size, material.albedo_color, level)
+		return body
 	var collider := CollisionShape3D.new()
 	collider.shape = shape
 	collider.position.y = center_y
@@ -1261,7 +1268,8 @@ func _make_building_body(cell: Vector2i, building: Dictionary, memory: bool) -> 
 	var turns := int(building.get("turns", simulation.placement_turns(cell, kind, 0)))
 	body.rotation.y = turns * PI * 0.5
 	if not memory and definition.has("health"):
-		_add_health_bar(body, minf(mesh.size.x, 2.25), shape.size.y + 0.22)
+		var roof_height := float(body.get_meta("gate_top", shape.size.y))
+		_add_health_bar(body, minf(mesh.size.x, 2.25), roof_height + 0.22)
 		body.get_meta("health").rotation.y = -body.rotation.y
 	body.set_meta("anchor", cell)
 	body.set_meta("level", level)
@@ -1272,8 +1280,13 @@ func _make_building_body(cell: Vector2i, building: Dictionary, memory: bool) -> 
 		body.rotation.y = fposmod(float(cell.x * 19 + cell.y * 7), TAU)
 	if kind == "gate":
 		body.set_meta("gate_open", building["open"])
-		if building["open"]:
-			body.position.y += 3.0
+		var axis := body.transform.basis.x
+		var across := Vector2(axis.x, axis.z) * 1.8
+		var center := Vector2(body.position.x, body.position.z)
+		var positive := simulation.terrain.elevation(center + across)
+		var negative := simulation.terrain.elevation(center - across)
+		body.set_meta("gate_swing_direction", -1.0 if positive > negative + 0.08 else 1.0)
+		SceneDetails.pose_gate(body, float(building["open"]))
 	if kind == "shop":
 		var shop: Dictionary = simulation.hunter_outpost["shops"][building["shop"]]
 		SceneDetails.mark_shop(body, shop["name"], color)
@@ -1518,24 +1531,44 @@ func _refresh_building_bodies() -> void:
 		else:
 			var node: StaticBody3D = building_bodies[cell]
 			var building: Dictionary = simulation.buildings[cell]
-			var gate_changed: bool = building["kind"] == "gate" and node.get_meta("gate_open") != building["open"]
+			var is_gate: bool = building["kind"] == "gate"
+			var gate_changed: bool = is_gate and node.get_meta("gate_open") != building["open"]
 			var level_changed := int(node.get_meta("level")) != int(building["level"])
 			var specialized: bool = node.get_meta("kind") != building["kind"]
+			var rebuild: bool = specialized or (level_changed and (building["kind"] in ["wall", "gate", "watch", "repair", "barracks", "camp", "hunter_camp", "research"] or simulation.content["buildings"][building["kind"]].has("damage")))
 			if (specialized or level_changed) and building["owner"] == active_player:
 				ui_sounds.play_effect("upgrade")
-			if specialized or gate_changed or (level_changed and (building["kind"] in ["wall", "gate", "watch", "repair", "barracks", "camp", "hunter_camp", "research"] or simulation.content["buildings"][building["kind"]].has("damage"))):
+			if rebuild:
 				var keep_selected := node == selected_building
-				var previous_y := node.position.y
+				var opening := float(node.get_meta("gate_opening", 0.0))
 				_sync_building(cell)
-				var rebuilt: StaticBody3D = building_bodies[cell]
-				if gate_changed:
-					var destination := rebuilt.position.y
-					rebuilt.position.y = previous_y
-					rebuilt.create_tween().tween_property(rebuilt, "position:y", destination, 0.38).set_trans(Tween.TRANS_SINE)
+				node = building_bodies[cell]
+				if is_gate:
+					SceneDetails.pose_gate(node, opening)
 				if keep_selected:
-					selected_building = rebuilt
+					selected_building = node
 			elif level_changed:
 				node.set_meta("level", int(building["level"]))
+			if is_gate and (gate_changed or rebuild):
+				_animate_gate(node, building["open"])
+				if gate_changed and node == selected_building and building["owner"] == active_player:
+					$HUD/Status.text = "Ворота открыты" if building["open"] else "Ворота закрыты"
+
+
+func _animate_gate(body: StaticBody3D, opened: bool) -> void:
+	body.set_meta("gate_open", opened)
+	if body.has_meta("gate_tween"):
+		var previous: Tween = body.get_meta("gate_tween")
+		if previous.is_valid():
+			previous.kill()
+	var from := float(body.get_meta("gate_opening"))
+	var target := float(opened)
+	if is_equal_approx(from, target):
+		return
+	var tween := body.create_tween()
+	body.set_meta("gate_tween", tween)
+	var update := func(fraction: float) -> void: SceneDetails.pose_gate(body, fraction)
+	tween.tween_method(update, from, target, 0.52 * absf(target - from)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 
 func _make_outpost() -> void:
@@ -1644,7 +1677,7 @@ func _refresh_gate_button() -> void:
 		building = simulation.building_at(selected_building.get_meta("anchor"))
 	var available: bool = building.get("kind") == "gate" and building.get("owner") == active_player
 	gate_button.disabled = not available
-	var title := ("Опустить ворота" if building["open"] else "Поднять ворота") if available else "Ворота"
+	var title := ("Закрыть ворота" if building["open"] else "Открыть ворота") if available else "Ворота"
 	gate_button.text = "%s [%s]" % [title, preferences.binding_label("toggle_gate")]
 	gate_button.tooltip_text = gate_button.text if available else "Выбери свои ворота."
 
@@ -1656,11 +1689,7 @@ func _toggle_selected_gate() -> void:
 	var building := simulation.building_at(anchor)
 	if building.get("kind") != "gate" or building.get("owner") != active_player:
 		return
-	if _send_command({"type": "toggle_gate", "cell": anchor}):
-		_sync_building(anchor)
-		selected_building = building_bodies[anchor]
-		$HUD/Status.text = "Ворота открыты" if building["open"] else "Ворота закрыты"
-	else:
+	if not _send_command({"type": "toggle_gate", "cell": anchor}):
 		$HUD/Status.text = "Юнит в проходе"
 
 
@@ -1947,7 +1976,8 @@ func _refresh_ability_effects() -> void:
 
 
 func _play_ability_sound(key: String) -> void:
-	combat_sounds.play_effect("hit" if key in ["strike", "stun", "roar", "quake"] else "magic")
+	if key != "strike":
+		combat_sounds.play_effect("hit" if key in ["stun", "roar", "quake"] else "magic")
 
 
 func _hunter_blind() -> bool:
@@ -1955,17 +1985,23 @@ func _hunter_blind() -> bool:
 
 
 func _refresh_combat_sounds() -> void:
-	if _hunter_blind() or simulation.tick == last_combat_audio_tick:
+	if active_player == 2 and simulation.hero.level > last_hunter_level:
+		ui_sounds.play_effect("level_up")
+	last_hunter_level = simulation.hero.level
+	if _hunter_blind():
 		return
-	var hunter: StaticBody3D = bodies.get(2)
-	if hunter == null or not hunter.visible:
-		return
-	if simulation.hunter_last_damage_gold_tick == simulation.tick or not simulation.hunter_hit.is_empty():
-		combat_sounds.play_effect("hit")
-		last_combat_audio_tick = simulation.tick
-	elif not simulation.firing_towers.is_empty():
-		combat_sounds.play_effect("tower")
-		last_combat_audio_tick = simulation.tick
+	for event: Dictionary in simulation.combat_audio:
+		if int(event["id"]) <= last_combat_audio_id:
+			continue
+		last_combat_audio_id = int(event["id"])
+		var point: Vector2 = event["point"]
+		if event["gate_owner"] == active_player or camera.focus.distance_squared_to(point) <= IMPACT_HEARING_RADIUS * IMPACT_HEARING_RADIUS:
+			combat_sounds.play_effect(event["key"])
+	if simulation.tick != last_tower_audio_tick and not simulation.firing_towers.is_empty():
+		var hunter: StaticBody3D = bodies.get(2)
+		if hunter != null and hunter.visible:
+			combat_sounds.play_effect("tower")
+			last_tower_audio_tick = simulation.tick
 
 
 func _update_selection_layout(troll_view: bool) -> void:

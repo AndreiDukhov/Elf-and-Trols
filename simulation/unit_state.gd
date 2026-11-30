@@ -20,6 +20,14 @@ var effects: Dictionary = {}
 var cooldowns: Dictionary = {}
 
 
+func travel_footprint() -> Rect2i:
+	var footprint := Rect2i(anchor, Vector2i.ONE * size)
+	if position != center(anchor) and not path.is_empty():
+		# Reserve the adjacent cells a diagonal step sweeps through as well as the destination.
+		return footprint.merge(Rect2i(path[0], footprint.size))
+	return footprint
+
+
 func effect(key: String, tick: int) -> float:
 	var entry: Dictionary = effects.get(key, {})
 	return float(entry.get("power", 0.0)) if int(entry.get("until", 0)) > tick else 0.0

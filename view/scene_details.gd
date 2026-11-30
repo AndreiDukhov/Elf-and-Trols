@@ -248,8 +248,6 @@ static func make_building(parent: Node3D, kind: String, size: Vector3, color: Co
 			_surface(_box(parent, Vector3(0, height * 0.50, 0), Vector3(width * 0.97, height * 0.56, depth * 0.97), STONE.lerp(color, 0.57)), 0)
 			for x: float in [-0.32, 0.0, 0.32]:
 				_box(parent, Vector3(x * width, height * 0.86, 0), Vector3(width * 0.29, height * 0.27, depth * 0.93), TRIM.lerp(color, 0.42))
-		"gate":
-			_make_gate(parent, size, color, level)
 		"shop", "elf_shop":
 			_box(parent, Vector3(0, 0.15, 0), Vector3(width * 1.12, 0.30, depth * 1.12), STONE)
 			_surface(_box(parent, Vector3(0, 0.39, -0.08), Vector3(width, 0.54, depth * 0.72), TIMBER), 1)
@@ -342,36 +340,121 @@ static func _make_engineer_barracks(parent: Node3D, size: Vector3, level: int) -
 		_box(parent, Vector3((stripe - (level - 1) * 0.5) * 0.11, height * 0.81, size.z * 0.47), Vector3(0.056, 0.12, 0.029), COPPER.lightened(0.25))
 
 
-static func _make_gate(parent: Node3D, size: Vector3, tint: Color, level: int) -> void:
+static func make_gate(body: StaticBody3D, size: Vector3, tint: Color, level: int) -> void:
 	var stage := mini(4, floori(float(level - 1) / 3.0))
-	var wood := TIMBER.lerp(tint, 0.5)
-	var plate := METAL.lerp(tint, 0.28 + stage * 0.13)
+	var wood := TIMBER.lerp(Color("#947049"), 0.46)
+	var iron := Color("#353a3d").lerp(tint, 0.11 + stage * 0.11)
+	var stone := Color("#666765").lerp(tint, 0.09 + stage * 0.06)
+	var trim := TRIM.lerp(stone, 0.35)
+	var hinge_z := size.z * 0.5 - 0.13
+	var leaf_span := hinge_z - 0.031
 	var height := size.y
-	var half_width := size.x * 0.5
-	var depth := size.z
-	for x: float in [-half_width * 0.8, half_width * 0.8]:
-		_box(parent, Vector3(x, height * 0.5, 0), Vector3(0.13, height * 0.9, depth), wood.darkened(0.22))
-	for i: int in range(11):
-		var z := (i - 5) * depth / 11.0
-		var material := wood.lightened((i % 3) * 0.11) if stage < 2 else plate.lightened((i % 3) * 0.09)
-		var y := height * (0.48 + float(i % 2) * 0.018)
-		var panel := _box(parent, Vector3(0, y, z), Vector3(size.x * 0.81, height * 0.87, depth / 11.4), material)
-		if stage < 2:
-			_surface(panel, 1)
-		for side: float in [-1.0, 1.0]:
-			_ellipsoid(parent, Vector3(side * size.x * 0.426, height * 0.70, z), Vector3(0.075, 0.088, 0.11), TRIM.lerp(plate, 0.35))
-		if stage >= 1:
-			_frustum(parent, Vector3(0, y + height * 0.44, z), 0.028, 0.13 if stage >= 3 else 0.09, 0.29 + stage * 0.07, TRIM.lerp(plate, 0.32))
-	for row: int in range(stage + 2):
-		var y := height * lerpf(0.19, 0.83, float(row) / (stage + 1))
-		_box(parent, Vector3(0, y, 0), Vector3(size.x * 0.96, 0.10, depth), plate)
-	for i: int in range(level):
-		var z := float(i) * depth / 16.0 - depth * 0.446
-		_frustum(parent, Vector3(0, height * 0.938, z), 0.034, 0.075, 0.095, COPPER if stage < 3 else Color("#a8e4ca"))
-	if stage >= 3:
-		for z: float in [-depth * 0.34, 0.0, depth * 0.34]:
-			var crest := _box(parent, Vector3(0, height * 0.65, z), Vector3(size.x * 1.01, 0.19, 0.35), tint.lightened(0.23))
-			crest.rotation.x = PI * 0.22
+	var thickness := 0.22 + stage * 0.026
+	var post_top := height * 1.32 + 0.24
+	body.set_meta("gate_top", post_top)
+	var leaves: Array[Node3D] = []
+	var pick_shapes: Array[CollisionShape3D] = []
+	for side: float in [-1.0, 1.0]:
+		var post_z := side * (hinge_z + 0.18)
+		var post := Node3D.new()
+		post.name = "LeftPost" if side < 0.0 else "RightPost"
+		post.position.z = post_z
+		body.add_child(post)
+		_surface(_box(post, Vector3(0, -0.14, 0), Vector3(1.00, 0.54, 0.59), stone.darkened(0.26)), 0)
+		_surface(_box(post, Vector3(0, height * 0.56, 0), Vector3(0.70, height * 1.45, 0.48), stone), 0)
+		_box(post, Vector3(0, 0.17, 0), Vector3(0.87, 0.13, 0.56), trim)
+		_box(post, Vector3(0, height * 1.27, 0), Vector3(0.85, 0.18, 0.57), trim)
+		var crown := _frustum(post, Vector3(0, height * 1.32 + 0.10, 0), 0.24, 0.39, 0.19, stone.lightened(0.16), 4)
+		crown.rotation.y = PI * 0.25
+		_surface(crown, 0)
+		if stage >= 3:
+			_ellipsoid(post, Vector3(0, post_top - 0.02, 0), Vector3(0.16, 0.22, 0.16), COPPER.lerp(tint, 0.32))
+		_gate_pick_shape(body, Vector3(0, post_top * 0.5, post_z), Vector3(0.91, post_top, 0.59))
+
+		var hinge := Node3D.new()
+		hinge.name = "LeftHinge" if side < 0.0 else "RightHinge"
+		hinge.position.z = side * hinge_z
+		body.add_child(hinge)
+		leaves.append(hinge)
+		for y: float in [height * 0.30, height * 0.79]:
+			_frustum(post, Vector3(0, y, -side * 0.18), 0.083, 0.083, 0.30, iron, 10)
+			_box(post, Vector3(0, y, -side * 0.12), Vector3(0.48, 0.15, 0.28), iron)
+		_make_gate_leaf(hinge, side, leaf_span, height, thickness, wood, iron, tint, stage, level)
+		var leaf_center := Vector3(0, height * 0.645, -side * leaf_span * 0.5)
+		var collider := _gate_pick_shape(body, hinge.position + leaf_center, Vector3(thickness + 0.18, height * 1.17, leaf_span))
+		collider.set_meta("hinge_offset", leaf_center)
+		pick_shapes.append(collider)
+	body.set_meta("gate_leaves", leaves)
+	body.set_meta("gate_pick_shapes", pick_shapes)
+
+
+static func _make_gate_leaf(hinge: Node3D, side: float, span: float, height: float, thickness: float,
+		wood: Color, iron: Color, tint: Color, stage: int, level: int) -> void:
+	const BOARD_COUNT := 8
+	var board_width := span / BOARD_COUNT
+	var board_base := 0.13
+	for i: int in range(BOARD_COUNT):
+		var fraction := (i + 0.5) / BOARD_COUNT
+		var top := height * (0.94 + 0.26 * sin(fraction * PI * 0.5))
+		var end := -side * (i + 0.5) * board_width
+		var plank_color := wood.lightened(float(i % 3) * 0.061)
+		_surface(_box(hinge, Vector3(0, (top + board_base) * 0.5, end),
+			Vector3(thickness, top - board_base, board_width - 0.012), plank_color), 1)
+		var cap := _box(hinge, Vector3(0, top, end), Vector3(thickness + 0.075, 0.085, board_width + 0.014), iron)
+		var slope := height * 0.26 * PI * 0.5 * cos(fraction * PI * 0.5) / span
+		cap.rotation.x = atan(slope) * side
+	var stile_height := height * 1.09
+	_surface(_box(hinge, Vector3(0, stile_height * 0.5 + 0.13, -side * (span - 0.065)),
+		Vector3(thickness + 0.06, stile_height, 0.13), wood.darkened(0.24)), 1)
+	var middle := -side * span * 0.5
+	for face: float in [-1.0, 1.0]:
+		var surface := face * (thickness * 0.5 + 0.034)
+		var brace := _box(hinge, Vector3(surface, height * 0.57, middle), Vector3(0.072, 0.121, Vector2(span * 0.78, height * 0.43).length()), iron)
+		brace.rotation.x = atan2(height * 0.43 * side, span * 0.78)
+		for rail: float in [0.30, 0.79]:
+			_box(hinge, Vector3(surface, height * rail, middle), Vector3(0.088, 0.135 + stage * 0.012, span), iron)
+		if stage >= 2:
+			_box(hinge, Vector3(surface, 0.27, middle), Vector3(0.105, 0.24, span - 0.08), iron.lightened(0.06))
+		for rivet: int in range(level + 2):
+			var z := -side * lerpf(0.19, span - 0.17, float(rivet) / (level + 1))
+			var y := height * (0.30 if rivet % 2 == 0 else 0.79)
+			_ellipsoid(hinge, Vector3(surface + face * 0.047, y, z), Vector3(0.045, 0.05, 0.05), TRIM.lerp(iron, 0.36))
+		var handle_z := -side * (span - 0.30)
+		var handle_y := height * 0.64
+		var handle_color := COPPER.lerp(tint, 0.22) if stage >= 3 else TRIM.lerp(iron, 0.60)
+		_box(hinge, Vector3(surface, handle_y, handle_z), Vector3(0.076, 0.29, 0.23), iron.darkened(0.15))
+		var ring := TorusMesh.new()
+		ring.inner_radius = 0.070
+		ring.outer_radius = 0.106
+		ring.rings = 16
+		ring.ring_segments = 8
+		_part(hinge, ring, Vector3(surface + face * 0.071, handle_y - 0.04, handle_z), handle_color).rotation.z = PI * 0.5
+
+
+static func _gate_pick_shape(body: StaticBody3D, center: Vector3, size: Vector3) -> CollisionShape3D:
+	var collider := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	collider.shape = shape
+	collider.position = center
+	body.add_child(collider)
+	return collider
+
+
+static func pose_gate(body: StaticBody3D, opening: float) -> void:
+	body.set_meta("gate_opening", opening)
+	var direction := float(body.get_meta("gate_swing_direction", 1.0))
+	var leaves: Array[Node3D] = body.get_meta("gate_leaves")
+	var pick_shapes: Array[CollisionShape3D] = body.get_meta("gate_pick_shapes")
+	for i: int in range(leaves.size()):
+		var hinge := leaves[i]
+		var collider := pick_shapes[i]
+		var side := -1.0 if i == 0 else 1.0
+		var angle := -side * direction * (PI * 0.489) * opening
+		hinge.rotation.y = angle
+		collider.rotation.y = angle
+		var offset: Vector3 = collider.get_meta("hinge_offset")
+		collider.position = hinge.position + offset.rotated(Vector3.UP, angle)
 
 
 static func _make_tower(parent: Node3D, kind: String, size: Vector3, color: Color, level: int) -> void:

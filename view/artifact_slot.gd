@@ -2,6 +2,7 @@ extends Button
 
 const ArtifactIcon = preload("res://view/artifact_icon.gd")
 
+signal drag_started
 signal dropped(source: Dictionary, target: int)
 signal sell_requested(slot: int)
 
@@ -76,6 +77,7 @@ func _get_drag_data(_position: Vector2) -> Variant:
 	preview.size = Vector2(50, 50)
 	preview.configure(item, accent)
 	set_drag_preview(preview)
+	drag_started.emit()
 	if slot < 0:
 		return {"item": item}
 	return {"from": slot}

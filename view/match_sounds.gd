@@ -1,13 +1,32 @@
-extends AudioStreamPlayer
+extends Node
 
-var clips: Dictionary = {}
+const RECORDINGS := {
+	"troll_hit": preload("res://audio/troll-hit.mp3"),
+	"release": preload("res://audio/hunt-start.mp3"),
+	"artifact_drag": preload("res://audio/artifact-drag.mp3"),
+	"gate_break": preload("res://audio/gate-break.mp3"),
+	"level_up": preload("res://audio/level-up.mp3"),
+}
+const GAINS := {"troll_hit": 0.22, "release": 0.65}
+
+var players: Dictionary = {}
+var volume_linear: float = 1.0:
+	set(value):
+		volume_linear = value
+		for key: String in players:
+			players[key].volume_linear = volume_linear * float(GAINS.get(key, 1.0))
 
 
 func play_effect(key: String) -> void:
-	if not clips.has(key):
-		clips[key] = _synthesize(key)
-	stream = clips[key]
-	play()
+	var player: AudioStreamPlayer = players.get(key)
+	if player == null:
+		player = AudioStreamPlayer.new()
+		player.stream = RECORDINGS[key] if RECORDINGS.has(key) else _synthesize(key)
+		player.volume_linear = volume_linear * float(GAINS.get(key, 1.0))
+		player.max_polyphony = 2 if key in ["troll_hit", "gate_break"] else 1
+		add_child(player)
+		players[key] = player
+	player.play()
 
 
 func _synthesize(key: String) -> AudioStreamWAV:
@@ -20,7 +39,6 @@ func _synthesize(key: String) -> AudioStreamWAV:
 		"gate": [0.49, [113, 265, 531], 0.125, 0.82, [0.0, 0.04, 0.21, 0.36]],
 		"hit": [0.18, [103, 310, 742], 0.043, 0.75, [0.0, 0.018]],
 		"tower": [0.17, [320, 878, 1984], 0.038, 0.77, [0.0, 0.051]],
-		"release": [0.64, [90, 194, 382], 0.140, 0.48, [0.0, 0.27]],
 		"magic": [0.29, [315, 677, 1263], 0.081, 0.49, [0.0, 0.064]]
 	}.get(key, [0.1, [440, 700, 1510], 0.028, 0.32, [0.0]])
 	var rate := 22050

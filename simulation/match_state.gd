@@ -34,6 +34,8 @@ var alerts: Dictionary = {}
 var ability_effects: Array[Dictionary] = []
 var _combat_random := RandomNumberGenerator.new()
 var _effect_id: int = 0
+var combat_audio: Array[Dictionary] = []
+var _combat_audio_id: int = 0
 var buildings: Dictionary = {}
 var gold: Dictionary = {}
 var hunter_inventory: Array[String] = []
@@ -151,7 +153,9 @@ func _add_unit(player_id: int, kind: String, spawn: Vector2i) -> void:
 func _make_grid(footprint: int, visible_to_hunter_only: bool = false) -> AStarGrid2D:
 	var grid := AStarGrid2D.new()
 	grid.region = Rect2i(0, 0, size - footprint + 1, size - footprint + 1)
-	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
+	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	grid.update()
 	for cliff: Vector2i in terrain.cliffs:
 		_block_cell(grid, footprint, cliff)
@@ -380,6 +384,15 @@ func _route_move(unit: Unit, target: Vector2, grid: AStarGrid2D, allow_partial: 
 	return true
 
 
+func _route_length(route: Array[Vector2i]) -> float:
+	if route.is_empty():
+		return INF
+	var length := 0.0
+	for i: int in range(1, route.size()):
+		length += route[i - 1].distance_to(route[i])
+	return length
+
+
 func step() -> void:
 	if not winner.is_empty():
 		return
@@ -416,12 +429,13 @@ func _travel(unit: Unit, distance: float, scouting: bool = false, avoid_changes:
 		return
 	var grid: AStarGrid2D = _grids[unit.size]
 	while distance > 0.0 and not unit.path.is_empty():
-		if (scouting or avoid_changes) and unit.position == unit.center(unit.anchor) and grid.is_point_solid(unit.path[0]):
-			if scouting:
-				_record_hunter_collision(unit, unit.path[0])
-			unit.destination = Vector2i(-1, -1)
-			unit.path.clear()
-			break
+		if (scouting or avoid_changes) and unit.position == unit.center(unit.anchor):
+			var blocked := _blocked_step(grid, unit.anchor, unit.path[0])
+			if blocked.x >= 0:
+				if scouting:
+					_record_hunter_collision(unit, blocked)
+				_stop_unit(unit)
+				break
 		var next := unit.center(unit.path[0])
 		var remaining := unit.position.distance_to(next)
 		unit.position = unit.position.move_toward(next, distance)
@@ -432,6 +446,19 @@ func _travel(unit: Unit, distance: float, scouting: bool = false, avoid_changes:
 		unit.path.remove_at(0)
 		if unit.anchor == unit.destination:
 			unit.destination = Vector2i(-1, -1)
+
+
+func _blocked_step(grid: AStarGrid2D, from: Vector2i, to: Vector2i) -> Vector2i:
+	if grid.is_point_solid(to):
+		return to
+	if from.x != to.x and from.y != to.y:
+		var side_x := Vector2i(to.x, from.y)
+		if grid.is_point_solid(side_x):
+			return side_x
+		var side_y := Vector2i(from.x, to.y)
+		if grid.is_point_solid(side_y):
+			return side_y
+	return Vector2i(-1, -1)
 
 
 func building_at(cell: Vector2i) -> Dictionary:
@@ -583,6 +610,7 @@ func _approach_construction(unit: Unit, area: Rect2i) -> bool:
 		start = unit.path[0]
 	var search := area.grow(1)
 	var best: Array[Vector2i] = []
+	var best_distance := INF
 	for z: int in range(search.position.y, search.end.y):
 		for x: int in range(search.position.x, search.end.x):
 			var candidate := Vector2i(x, z)
@@ -591,7 +619,9 @@ func _approach_construction(unit: Unit, area: Rect2i) -> bool:
 			if not _beside_construction(unit.center(candidate), area):
 				continue
 			var route := grid.get_id_path(start, candidate)
-			if not route.is_empty() and (best.is_empty() or route.size() < best.size()):
+			var distance := _route_length(route)
+			if distance < best_distance:
+				best_distance = distance
 				best = route
 	if best.is_empty():
 		return false
@@ -645,13 +675,12 @@ func _unit_obstruction(area: Rect2i) -> String:
 		var footprint := Vector2i(unit.size, unit.size)
 		if area.intersects(Rect2i(unit.anchor, footprint)):
 			return "Клетки заняты юнитом"
-		if unit.position != unit.center(unit.anchor) and not unit.path.is_empty():
-			if area.intersects(Rect2i(unit.path[0], footprint)):
-				return "Юнит входит в эти клетки"
+		if area.intersects(unit.travel_footprint()):
+			return "Юнит входит в эти клетки"
 	for crew: Dictionary in [forestry.workers, engineers.crew, warband.fighters]:
 		for worker: Dictionary in crew.values():
 			var unit: Unit = worker["unit"]
-			if area.has_point(unit.anchor) or (not unit.path.is_empty() and unit.position != unit.center(unit.anchor) and area.has_point(unit.path[0])):
+			if area.intersects(unit.travel_footprint()):
 				return "Клетки заняты рабочим"
 	return ""
 
@@ -1334,6 +1363,7 @@ func _approach_target(hunter: Unit, area: Rect2, reach: float) -> bool:
 		start = hunter.path[0]
 	var bounds := area.grow(reach + float(hunter.size) * 0.5)
 	var best: Array[Vector2i] = []
+	var best_distance := INF
 	for z: int in range(floori(bounds.position.y), ceili(bounds.end.y)):
 		for x: int in range(floori(bounds.position.x), ceili(bounds.end.x)):
 			var anchor := Vector2i(x, z)
@@ -1342,7 +1372,9 @@ func _approach_target(hunter: Unit, area: Rect2, reach: float) -> bool:
 			if _distance_to_area(hunter.center(anchor), area) > reach * reach or not _can_strike_height(hunter.center(anchor), area):
 				continue
 			var route := grid.get_id_path(start, anchor)
-			if not route.is_empty() and (best.is_empty() or route.size() < best.size()):
+			var distance := _route_length(route)
+			if distance < best_distance:
+				best_distance = distance
 				best = route
 	if best.is_empty():
 		return false
@@ -1455,6 +1487,9 @@ func _closest_hunter_target(point: Vector2, reach: float, targets: Array[Diction
 
 
 func _resolve_hunter_hit() -> void:
+	var hunter: Unit = units[2]
+	if not hunter_attack.has("cell"):
+		_record_combat_audio("troll_hit", hunter.position)
 	var damage := hunter_attack_power()
 	if _combat_random.randf() < _inventory_bonus("critical"):
 		damage *= 1.65
@@ -1471,10 +1506,10 @@ func _resolve_hunter_hit() -> void:
 	var anchor: Vector2i = hunter_attack["cell"]
 	var building: Dictionary = buildings[anchor]
 	var is_fortification: bool = building["kind"] in ["wall", "gate"]
-	var hunter: Unit = units[2]
 	var multiplier := float(hunter.definition["fortification_damage_multiplier"])
 	multiplier *= 1.0 + hero.passive("siege") + _inventory_bonus("siege_bonus")
-	_hit_structure(anchor, damage * multiplier if is_fortification else float(building["health"]))
+	var impact := damage * multiplier if is_fortification else float(building["health"])
+	_hit_structure(anchor, impact, false, hunter.position)
 	if not buildings.has(anchor):
 		hunter_attack.clear()
 		hunter_hit.clear()
@@ -1533,7 +1568,7 @@ func _hit_elf(player_id: int, damage: float) -> void:
 		gold[2] += int(content["hero"]["kill_gold"])
 
 
-func _hit_structure(anchor: Vector2i, damage: float, magical: bool = false) -> void:
+func _hit_structure(anchor: Vector2i, damage: float, magical: bool = false, impact_source: Vector2 = Vector2.INF, impact_sound: String = "troll_hit") -> void:
 	var building: Dictionary = buildings.get(anchor, {})
 	if building.is_empty() or building["kind"] in ["tree", "shop", "hunter_camp"]:
 		return
@@ -1543,10 +1578,19 @@ func _hit_structure(anchor: Vector2i, damage: float, magical: bool = false) -> v
 	var dealt := minf(float(building["health"]), damage * (1.0 - mitigation))
 	building["health"] -= dealt
 	_reward_hunter_damage(dealt)
+	var owner := int(building["owner"])
+	var gate_owner := owner if building["kind"] == "gate" else 0
+	var center := hunter_building_point(anchor, building["kind"])
 	if dealt > 0.0:
-		_attack_alert(anchor, hunter_building_point(anchor, building["kind"]), int(building["owner"]))
+		_attack_alert(anchor, center, owner)
+		if impact_source.is_finite():
+			_record_combat_audio(impact_sound, impact_source, gate_owner)
+		elif gate_owner != 0:
+			_record_combat_audio("hit" if magical else impact_sound, center, gate_owner)
 	if float(building["health"]) > 0.00001:
 		return
+	if gate_owner != 0:
+		_record_combat_audio("gate_break", center, gate_owner)
 	var tower: bool = content["buildings"][building["kind"]].has("damage")
 	hero.earn(float(content["hero"]["tower_destroy_xp"] if tower else content["hero"]["structure_destroy_xp"]))
 	gold[2] += 8 if tower else 4
@@ -1815,6 +1859,8 @@ func _step_mana_and_effects() -> void:
 			alerts.erase(key)
 	while not ability_effects.is_empty() and int(ability_effects[0]["until"]) <= tick:
 		ability_effects.pop_front()
+	while not combat_audio.is_empty() and int(combat_audio[0]["until"]) <= tick:
+		combat_audio.pop_front()
 
 
 func _blink(unit: Unit, target: Vector2, reach: float) -> bool:
@@ -2093,6 +2139,11 @@ func alert_visible(alert: Dictionary, viewer: int) -> bool:
 	return (int(alert["owner"]) == 2) == (viewer == 2)
 
 
+func _record_combat_audio(key: String, point: Vector2, gate_owner: int = 0) -> void:
+	_combat_audio_id += 1
+	combat_audio.append({"id": _combat_audio_id, "key": key, "point": point, "gate_owner": gate_owner, "until": tick + ticks_per_second})
+
+
 func _effect(key: String, point: Vector2, radius: float, owner: int) -> void:
 	_effect_id += 1
 	ability_effects.append({
@@ -2192,12 +2243,14 @@ func _cast(player_id: int, key: String, command: Dictionary) -> bool:
 				return false
 			point = area.get_center()
 			unit.effects.erase("shadow")
+			if not enemy.has("cell"):
+				_record_combat_audio("troll_hit", unit.position)
 			if enemy.has("target_player"):
 				_hit_elf(target, power)
 			elif enemy.has("target_worker"):
 				_hit_crew_member(woodcutter, power)
 			else:
-				_hit_structure(enemy["cell"], power)
+				_hit_structure(enemy["cell"], power, false, unit.position)
 		"roar", "quake":
 			unit.effects.erase("shadow")
 			for anchor: Vector2i in buildings.keys():
@@ -2403,6 +2456,8 @@ func combat_target_visible(owner: int, order: Dictionary) -> bool:
 
 
 func resolve_unit_attack(owner: int, order: Dictionary, damage: float) -> void:
+	if owner == 2 and not order.has("cell"):
+		_record_combat_audio("hit", _attack_area(order).get_center())
 	if order.has("target_player"):
 		if owner == 2:
 			_hit_elf(int(order["target_player"]), damage)
@@ -2414,7 +2469,8 @@ func resolve_unit_attack(owner: int, order: Dictionary, damage: float) -> void:
 		var cell := building_anchor(order["cell"])
 		var building: Dictionary = buildings[cell]
 		if owner == 2:
-			_hit_structure(cell, damage * (0.50 if building["kind"] in ["gate", "wall"] else 1.0))
+			var impact := damage * (0.50 if building["kind"] in ["gate", "wall"] else 1.0)
+			_hit_structure(cell, impact, false, hunter_building_point(cell, building["kind"]), "hit")
 		else:
 			var armor := building_armor(building)
 			building["health"] -= damage * 100.0 / (100.0 + armor)

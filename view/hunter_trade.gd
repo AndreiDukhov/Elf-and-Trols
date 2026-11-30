@@ -5,6 +5,7 @@ const ArtifactSlot = preload("res://view/artifact_slot.gd")
 const StoneSkin := preload("res://view/stone_skin.gd")
 
 signal notice(text: String)
+signal artifact_drag_started
 
 var simulation: MatchState
 var sender: Callable
@@ -67,6 +68,7 @@ func configure(state: MatchState) -> void:
 	layout.add_child(slots)
 	for index: int in range(simulation.hunter_inventory.size()):
 		var slot := ArtifactSlot.new()
+		slot.drag_started.connect(artifact_drag_started.emit)
 		slot.slot = index
 		slot.can_drop = _can_drop
 		slot.dropped.connect(_drop)
@@ -106,6 +108,7 @@ func _select_tier(tier: int) -> void:
 		if definition["shop"] != selected_shop or simulation.item_tier(definition) != selected_tier:
 			continue
 		var slot := ArtifactSlot.new()
+		slot.drag_started.connect(artifact_drag_started.emit)
 		slot.pressed.connect(_buy.bind(item))
 		stock.add_child(slot)
 		slot.custom_minimum_size = Vector2(70, 65)
