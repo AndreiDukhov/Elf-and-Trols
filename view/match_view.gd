@@ -19,6 +19,7 @@ const SettingsPanel = preload("res://view/settings_panel.gd")
 const StoneSkin = preload("res://view/stone_skin.gd")
 const IMPACT_HEARING_RADIUS := 16.0
 @onready var preferences: Node = get_node("/root/PlayerSettings")
+@onready var lan: Node = get_node("/root/LanSession")
 var settings: SettingsPanel
 var building_queue := BuildingQueue.new()
 
@@ -125,7 +126,7 @@ func _ready() -> void:
 	combat_sounds = MatchSounds.new()
 	add_child(ui_sounds)
 	add_child(combat_sounds)
-	active_player = get_node("/root/LanSession").local_player() if online_match else starting_player
+	active_player = lan.local_player() if online_match else starting_player
 	selected_player = active_player
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/prototype.json"))
 	simulation = MatchState.new(data, bot_count, map_seed, map_id, extra_humans)
@@ -150,11 +151,6 @@ func _ready() -> void:
 	gate_button = hunter_hud.building_actions["gate"]
 	$HUD/Selection/Row/Details/Health/Heart.show_mark("stat:health")
 	trade.sender = _send_hunter_command
-	if online_match:
-		var lan := get_node("/root/LanSession")
-		lan.attach(simulation)
-		lan.closed.connect(_network_closed)
-		lan.command_rejected.connect(_network_rejected)
 	minimap.configure(simulation, camera)
 	minimap.place_ping = _place_ping
 	$HUD/FocusElf.pressed.connect(_focus_own_unit)
@@ -172,7 +168,11 @@ func _ready() -> void:
 	if online_match:
 		var presets: Dictionary = data["map"]["presets"]
 		var preset: Dictionary = presets.get(map_id, presets["small"])
-		$HUD/Status.text = "Карта по итогам голосования · %s" % preset["name"]
+		lan.match_started.connect(_network_started.bind(preset["name"]))
+		lan.closed.connect(_network_closed)
+		lan.command_rejected.connect(_network_rejected)
+		$HUD/Status.text = "Ждём загрузки карты у всех игроков…"
+		lan.attach(simulation)
 	else:
 		$HUD/Status.text = "%s — ратуша · %s — очередь" % [preferences.binding_label("hall"), preferences.binding_label("queue")]
 
@@ -208,7 +208,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if settings.visible or not event.is_pressed() or event.is_echo():
+	if settings.visible or (online_match and lan.loading) or not event.is_pressed() or event.is_echo():
 		return
 	if preferences.binding_pressed("settings", event):
 		_open_settings()
@@ -1824,8 +1824,11 @@ func _refresh_game_status() -> void:
 	if hunting and not last_hunt_started:
 		$HUD/Status.text = "Тролль освобождён"
 		ui_sounds.play_effect("release")
-	$HUD/HunterBlackout.visible = _hunter_blind()
-	if _hunter_blind():
+	var loading: bool = online_match and lan.loading
+	$HUD/HunterBlackout.visible = loading or _hunter_blind()
+	if loading:
+		$HUD/HunterBlackout/Countdown.text = "Ждём загрузки у всех игроков…"
+	elif _hunter_blind():
 		var seconds := ceili(float(simulation.preparation_ticks - simulation.tick) / simulation.ticks_per_second)
 		$HUD/HunterBlackout/Countdown.text = "Охота начнётся через %d с" % seconds
 	last_hunt_started = hunting
@@ -2115,8 +2118,13 @@ func _send_hunter_command(command: Dictionary) -> bool:
 	return _send_command(command) if active_player == 2 else false
 
 
+func _network_started(map_name: String) -> void:
+	$HUD/Status.text = "Карта по итогам голосования · %s" % map_name
+
+
 func _network_closed(message: String) -> void:
 	$HUD/Status.text = message
+	set_process(false)
 	online_match = false
 	get_tree().change_scene_to_file.call_deferred("res://view/menu.tscn")
 

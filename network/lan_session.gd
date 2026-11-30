@@ -2,11 +2,13 @@ extends Node
 
 const LanDiscovery := preload("res://network/lan_discovery.gd")
 const MatchState := preload("res://simulation/match_state.gd")
+const MAP_LOAD_TIMEOUT_MS := 60_000
 
 signal lobby_changed(message: String)
 signal voting_opened()
 signal voting_updated(counts: Dictionary, submitted: int, total: int)
 signal launch(settings: Dictionary)
+signal match_started()
 signal closed(message: String)
 signal command_rejected()
 signal server_list_changed()
@@ -19,6 +21,10 @@ var playing: bool = false
 var seats: Dictionary = {}
 var map_presets: Dictionary
 var voting := false
+var loading := false
+var match_error := ""
+var _loaded_peers: Dictionary = {}
+var _load_deadline: int = 0
 var _ballots: Dictionary = {}
 var _vote_round := 0
 var _vote_seed: int
@@ -81,6 +87,8 @@ func _reset() -> void:
 	playing = false
 	seats.clear()
 	voting = false
+	loading = false
+	_loaded_peers.clear()
 	_ballots.clear()
 	accumulator = 0.0
 	command_quota.clear()
@@ -90,7 +98,7 @@ func _reset() -> void:
 
 
 func _peer_changed(peer_id: int) -> void:
-	if not hosting or playing:
+	if not hosting or playing or loading:
 		return
 	if voting:
 		_open_vote.rpc_id(peer_id, _vote_round)
@@ -104,6 +112,8 @@ func _peer_left(peer_id: int) -> void:
 		return
 	if playing and seats.has(peer_id):
 		_seat_left.rpc(int(seats[peer_id]))
+	elif loading and seats.has(peer_id):
+		_end_with_error("Игрок отключился во время загрузки карты")
 	elif voting:
 		_ballots.erase(peer_id)
 		_refresh_vote.call_deferred()
@@ -129,13 +139,13 @@ func _lobby_members() -> PackedInt32Array:
 
 
 func _announce_lobby() -> void:
-	if hosting and not playing and not voting:
+	if hosting and not playing and not voting and not loading:
 		_show_lobby_size.rpc(_lobby_members().size())
 
 
 @rpc("authority", "call_local", "reliable")
 func _show_lobby_size(count: int) -> void:
-	if online and not playing and not voting:
+	if online and not playing and not voting and not loading:
 		var message := "ожидание игроков"
 		if count > 1:
 			message = "можно начать сессию" if hosting else "ожидание начала голосования"
@@ -148,16 +158,21 @@ func _connection_failed() -> void:
 
 
 func _server_disconnected() -> void:
-	var was_playing := playing
+	_end_with_error("Хозяин отключился")
+
+
+func _end_with_error(message: String) -> void:
+	var had_map := state != null
 	_reset()
-	if was_playing:
-		closed.emit("Хозяин отключился")
+	if had_map:
+		match_error = message
+		closed.emit(message)
 	else:
-		lobby_changed.emit("Хозяин отключился")
+		lobby_changed.emit(message)
 
 
 func can_start() -> bool:
-	return hosting and not playing and not voting and not multiplayer.get_peers().is_empty()
+	return hosting and not playing and not voting and not loading and not multiplayer.get_peers().is_empty()
 
 
 func begin_voting(participants: int, seed_value: int) -> bool:
@@ -175,7 +190,7 @@ func begin_voting(participants: int, seed_value: int) -> bool:
 
 @rpc("authority", "call_local", "reliable")
 func _open_vote(round_id: int) -> void:
-	if online and not playing:
+	if online and not playing and not loading:
 		_vote_round = round_id
 		voting = true
 		voting_opened.emit()
@@ -298,23 +313,75 @@ func _start_voted_match(people: PackedInt32Array, roles: Dictionary, counts: Dic
 		"extra_humans": people.size() - 2
 	}
 	_ballots.clear()
-	_begin_match.rpc(config)
+	_prepare_match.rpc(_vote_round, config)
 
 
 @rpc("authority", "call_local", "reliable")
-func _begin_match(config: Dictionary) -> void:
+func _prepare_match(round_id: int, config: Dictionary) -> void:
+	if not voting or round_id != _vote_round:
+		return
 	seats = config["roles"]
 	if not seats.has(multiplayer.get_unique_id()):
+		_end_with_error("Хозяин не назначил место в матче")
 		return
 	voting = false
-	playing = true
-	launch.emit(config)
+	loading = true
+	_loaded_peers.clear()
+	_load_deadline = Time.get_ticks_msec() + MAP_LOAD_TIMEOUT_MS
+	lobby_changed.emit("Загрузка карты…")
+	# Let the network poll finish before building the 3D scene.
+	_load_scene.call_deferred(round_id, config)
+
+
+func _load_scene(round_id: int, config: Dictionary) -> void:
+	if loading and round_id == _vote_round:
+		launch.emit(config)
 
 
 func attach(simulation: MatchState) -> void:
 	state = simulation
 	accumulator = 0.0
 	_frame_usec = Time.get_ticks_usec()
+	if loading:
+		_report_map_loaded.call_deferred(_vote_round)
+
+
+func _report_map_loaded(round_id: int) -> void:
+	if not loading or state == null or round_id != _vote_round:
+		return
+	if hosting:
+		_accept_map_loaded(1)
+	else:
+		_map_loaded.rpc_id(1, round_id)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _map_loaded(round_id: int) -> void:
+	if hosting and loading and round_id == _vote_round:
+		_accept_map_loaded(multiplayer.get_remote_sender_id())
+
+
+func _accept_map_loaded(peer_id: int) -> void:
+	if not seats.has(peer_id) or (peer_id != 1 and not multiplayer.get_peers().has(peer_id)):
+		return
+	_loaded_peers[peer_id] = true
+	if _loaded_peers.size() == seats.size():
+		_activate_match.rpc(_vote_round)
+
+
+@rpc("authority", "call_local", "reliable")
+func _activate_match(round_id: int) -> void:
+	if not loading or state == null or round_id != _vote_round:
+		return
+	loading = false
+	playing = true
+	accumulator = 0.0
+	_frame_usec = Time.get_ticks_usec()
+	match_started.emit()
+
+
+func fail_map_load() -> void:
+	_end_with_error("Не удалось загрузить карту")
 
 
 func local_player() -> int:
@@ -334,6 +401,10 @@ func _process(delta: float) -> void:
 	var players := multiplayer.get_peers().size() + 1 if hosting else 0
 	if discovery.poll(players):
 		server_list_changed.emit()
+	if loading:
+		if Time.get_ticks_msec() >= _load_deadline:
+			_end_with_error("Истекло время ожидания загрузки карты у игроков")
+		return
 	if not playing or not hosting or state == null or not state.winner.is_empty():
 		return
 	var interval := 1.0 / state.ticks_per_second
@@ -398,8 +469,7 @@ func _rejected() -> void:
 
 
 func _sync_failed() -> void:
-	_reset()
-	closed.emit("Матч потерял синхронизацию")
+	_end_with_error("Матч потерял синхронизацию")
 
 
 func visual_alpha() -> float:

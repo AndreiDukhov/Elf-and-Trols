@@ -101,6 +101,12 @@ func open(is_networked: bool, is_host: bool = false) -> void:
 	show()
 
 
+func show_loading(message: String) -> void:
+	set_submitted(true)
+	_status.text = message
+	_back.text = "Покинуть лобби"
+
+
 func update_counts(counts: Dictionary, submitted: int, total: int) -> void:
 	for id: String in _votes:
 		_votes[id].text = str(counts.get(id, 0))

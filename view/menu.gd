@@ -47,6 +47,9 @@ func _ready() -> void:
 	server_list.item_selected.connect(func(index: int) -> void:
 		browser_join.disabled = not _compatible_room(index))
 	server_list.item_activated.connect(_join_room)
+	if not lan.match_error.is_empty():
+		_network_status(lan.match_error)
+		lan.match_error = ""
 
 
 func _open_setup(networked: bool) -> void:
@@ -70,7 +73,7 @@ func _confirm_setup(role: String, map_id: String) -> void:
 func _cancel_setup() -> void:
 	if not setup.networked:
 		_close_setup()
-	elif lan.hosting:
+	elif lan.hosting and lan.voting:
 		lan.cancel_voting()
 	else:
 		lan.leave()
@@ -90,6 +93,10 @@ func _mount_match(bots: int, seed_value: int, map_id: String, networked: bool, o
 	match_view.extra_humans = others
 	match_view.starting_player = starting_player
 	tree.root.add_child(match_view)
+	if networked and lan.state == null:
+		match_view.queue_free()
+		lan.fail_map_load()
+		return
 	tree.current_scene = match_view
 	hide()
 	queue_free()
@@ -188,8 +195,11 @@ func _begin_lan() -> void:
 
 
 func _network_status(message: String) -> void:
-	if setup.visible and setup.networked and not lan.voting:
-		_close_setup()
+	if setup.visible and setup.networked:
+		if lan.loading:
+			setup.show_loading(message)
+		elif not lan.voting:
+			_close_setup()
 	menu_content.get_node("NetworkStatus").text = message
 	menu_content.get_node("Start").disabled = lan.online
 	menu_content.get_node("Browse").disabled = lan.online
