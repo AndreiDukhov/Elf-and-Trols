@@ -140,20 +140,30 @@ func refresh(player_id: int, selected_id: int, enabled: bool, building_cell: Vec
 	building_panel.visible = show_building
 	if show_building:
 		_refresh_building_actions(player_id, building, building_cell)
-	stats_grid.visible = selected_id != 0
-	if selected_id != 0:
-		var visible_stats := ["move", "mana", "work"]
-		if selected_id == 2:
-			visible_stats.assign(["power", "tempo", "armor", "regen", "move"])
-		elif state.warband.champions.has(selected_id):
+	var building_armor := state.building_armor(building) if not building.is_empty() else 0.0
+	var visible_stats: Array[String] = []
+	var show_building_armor: bool = not building.is_empty() and (
+		building_armor > 0.0 or state.content["buildings"][building["kind"]].has("armor")
+	)
+	if show_building_armor:
+		visible_stats = ["armor"]
+		_set_armor(building_armor, state.building_armor_reduction(building, false))
+	elif selected_id == 2:
+		visible_stats = ["power", "tempo", "armor", "regen", "move"]
+	elif selected_id != 0:
+		visible_stats = ["move", "mana", "work"]
+		if state.warband.champions.has(selected_id):
 			visible_stats.erase("work")
-		for stat: String in stats:
-			stats[stat]["tile"].visible = stat in visible_stats
+	stats_grid.visible = not visible_stats.is_empty()
+	for stat: String in stats:
+		stats[stat]["tile"].visible = stat in visible_stats
+	if selected_id != 0:
 		_set_stat("move", "%.1f" % state.movement_speed(selected_id), "%.2f кл/с" % state.movement_speed(selected_id))
 		if selected_id == 2:
 			_set_stat("power", str(snappedf(state.hunter_attack_power(), 0.1)), "%.1f за удар" % state.hunter_attack_power())
 			_set_stat("tempo", "%.2f" % state.hunter_attack_speed(), "%.2f удара/с" % state.hunter_attack_speed())
-			_set_stat("armor", "%.0f" % state.hunter_armor(), "%.0f · −%.0f%% физического урона" % [state.hunter_armor(), state.hunter_armor_reduction() * 100.0])
+			if not show_building_armor:
+				_set_armor(state.hunter_armor(), minf(0.85, state.hunter_armor_reduction()))
 			_set_stat("regen", str(snappedf(state.hunter_regeneration(), 0.1)), "%.1f ХП/с" % state.hunter_regeneration())
 		else:
 			var mana := float(state.content["simulation"]["elf_mana_per_second"])
@@ -251,6 +261,13 @@ func _add_stat(key: String, title: String) -> void:
 	row.add_child(value)
 	stats_grid.add_child(tile)
 	stats[key] = {"tile": tile, "value": value, "title": title}
+
+
+func _set_armor(armor: float, reduction: float) -> void:
+	var percent := reduction * 100.0
+	_set_stat("armor", "%.0f" % armor, "%.0f\nСнижает входящий физический урон на %.1f%%.\nИз 100 единиц физического урона проходит %.1f." % [
+		armor, percent, 100.0 - percent
+	])
 
 
 func _set_stat(key: String, text: String, description: String) -> void:

@@ -219,6 +219,8 @@ func refresh() -> void:
 				else:
 					button.disabled = state.hero.stat_points <= 0
 					button.tooltip_text = "Постоянное усиление · 1 очко уровня"
+				if key == "armor":
+					button.tooltip_text += "\nБроня снижает входящий физический урон."
 			"research":
 				var definition: Dictionary = state.content["research"][key]
 				var rank := state.projected_research_rank(player, key)

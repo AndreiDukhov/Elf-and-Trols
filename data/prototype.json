@@ -95,9 +95,9 @@
   "military": {
     "recovery": {"range": 5, "infantry_hp_per_second": 7, "champion_hp_per_second": 12},
     "infantry": {"limit": 5, "seconds": 4, "tiers": {
-      "1": {"name": "Ополченец", "cost": 45, "health": 100, "speed": 4.5, "damage": 14, "interval": 1.2, "reach": 1.05},
-      "2": {"name": "Солдат", "cost": 85, "wood_cost": 15, "health": 175, "speed": 4.6, "damage": 26, "interval": 1.05, "reach": 1.1},
-      "3": {"name": "Тяжёлый солдат", "cost": 145, "wood_cost": 35, "health": 275, "speed": 4.1, "damage": 46, "interval": 1.15, "reach": 1.2}
+      "1": {"name": "Ополченец", "cost": 65, "health": 100, "speed": 4.5, "damage": 14, "interval": 1.2, "reach": 1.05},
+      "2": {"name": "Солдат", "cost": 125, "wood_cost": 22, "health": 175, "speed": 4.6, "damage": 26, "interval": 1.05, "reach": 1.1},
+      "3": {"name": "Тяжёлый солдат", "cost": 215, "wood_cost": 50, "health": 275, "speed": 4.1, "damage": 46, "interval": 1.15, "reach": 1.2}
     }},
     "wolves": {"name": "Волк", "limit": 2, "seconds": 6, "cost": 550, "health": 210, "speed": 7.2, "sight": 9, "damage": 28, "interval": 0.9, "reach": 1.1},
     "champion": {"cost": 850, "wood_cost": 160, "crystal_cost": 20, "seconds": 10}

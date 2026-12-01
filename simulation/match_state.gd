@@ -38,6 +38,9 @@ var _combat_random := RandomNumberGenerator.new()
 var _effect_id: int = 0
 var combat_audio: Array[Dictionary] = []
 var _combat_audio_id: int = 0
+var damage_events: Array[Dictionary] = []
+var _damage_event_id := 0
+var _periodic_damage_event: Dictionary = {}
 var buildings: Dictionary = {}
 var gold: Dictionary = {}
 var hunter_inventory: Array[String] = []
@@ -1040,8 +1043,10 @@ func building_armor(building: Dictionary) -> float:
 	return maxf(0.0, armor + research_bonus(int(building["owner"]), "armor"))
 
 
-func building_armor_reduction(building: Dictionary) -> float:
-	var armor := maxf(0.0, building_armor(building) - _inventory_bonus("penetration"))
+func building_armor_reduction(building: Dictionary, apply_penetration: bool = true) -> float:
+	var armor := building_armor(building)
+	if apply_penetration:
+		armor = maxf(0.0, armor - _inventory_bonus("penetration"))
 	if int(building.get("roar_until", 0)) > tick:
 		armor = maxf(0.0, armor - float(building["roar_power"]))
 	return armor / (armor + 100.0)
@@ -1541,8 +1546,7 @@ func _hit_crew_member(id: int, damage: float, attacker: int = 2) -> void:
 		return
 	var dealt := minf(worker.health, damage)
 	worker.health -= dealt
-	if dealt > 0.0:
-		_attack_alert("crew:%d" % id, worker.position, int(member["owner"]))
+	_record_damage("crew:%d" % id, worker.position, int(member["owner"]), dealt)
 	if attacker == 2:
 		_reward_hunter_damage(dealt)
 	if worker.health <= 0.0:
@@ -1576,8 +1580,7 @@ func _hit_elf(player_id: int, damage: float) -> void:
 		return
 	var dealt := minf(target.health, damage * (1.0 - target.effect("shield", tick)))
 	target.health -= dealt
-	if dealt > 0.0:
-		_attack_alert("unit:%d" % player_id, target.position, player_id)
+	_record_damage("unit:%d" % player_id, target.position, player_id, dealt)
 	_reward_hunter_damage(dealt)
 	var hunter: Unit = units[2]
 	if hunter.health > 0.0:
@@ -1600,8 +1603,8 @@ func _hit_structure(anchor: Vector2i, damage: float, magical: bool = false, impa
 	var owner := int(building["owner"])
 	var gate_owner := owner if building["kind"] == "gate" else 0
 	var center := hunter_building_point(anchor, building["kind"])
+	_record_damage(anchor, center, owner, dealt, building["kind"])
 	if dealt > 0.0:
-		_attack_alert(anchor, center, owner)
 		if impact_source.is_finite():
 			_record_combat_audio(impact_sound, impact_source, gate_owner)
 		elif gate_owner != 0:
@@ -1844,15 +1847,14 @@ func _spend_stat(hunter: Unit, stat: String, paid: bool) -> bool:
 	return true
 
 
-func _damage_hunter(amount: float, magical: bool) -> void:
+func _damage_hunter(amount: float, magical: bool, periodic: bool = false) -> void:
 	var hunter: Unit = units[2]
 	var reduction := hunter_magic_resist() if magical else hunter_armor_reduction()
 	var adaptation := "adapt_magic" if magical else "adapt_physical"
 	reduction += hunter.effect(adaptation, tick) + hunter.effect("unbroken", tick)
 	var old_health := hunter.health
 	hunter.health = maxf(0.0, hunter.health - amount * (1.0 - clampf(reduction, 0.0, 0.85)))
-	if old_health > hunter.health:
-		_attack_alert("unit:2", hunter.position, 2)
+	_record_damage("unit:2", hunter.position, 2, old_health - hunter.health, "", periodic)
 	if hero.passive("adapt") > 0.0:
 		hunter.apply_effect(adaptation, minf(hero.passive("adapt"), hunter.effect(adaptation, tick) + 0.012), tick + _ticks(8))
 
@@ -1872,7 +1874,7 @@ func _step_mana_and_effects() -> void:
 	if hunter.health > 0.0:
 		var periodic := hunter.effect("burn", tick) + hunter.effect("poison", tick)
 		if periodic > 0.0:
-			_damage_hunter(periodic / ticks_per_second, true)
+			_damage_hunter(periodic / ticks_per_second, true, true)
 	for key: Variant in alerts.keys():
 		if int(alerts[key]["until"]) <= tick:
 			alerts.erase(key)
@@ -1880,6 +1882,29 @@ func _step_mana_and_effects() -> void:
 		ability_effects.pop_front()
 	while not combat_audio.is_empty() and int(combat_audio[0]["until"]) <= tick:
 		combat_audio.pop_front()
+	while not damage_events.is_empty() and tick - int(damage_events[0]["tick"]) >= _ticks(1.25):
+		damage_events.pop_front()
+
+
+func _record_damage(target: Variant, point: Vector2, owner: int, amount: float, kind: String = "", periodic: bool = false) -> void:
+	if amount <= 0.0:
+		return
+	_attack_alert(target, point, owner)
+	var main_unit: bool = target is String and target.begins_with("unit:")
+	var troll_sees := owner == 2 or (hunter_sees_elf(owner) if main_unit else hunter_can_see(point))
+	var elves_see := owner != 2 or elf_can_see(point)
+	if periodic and not _periodic_damage_event.is_empty():
+		var previous := _periodic_damage_event
+		if tick - int(previous["tick"]) < _ticks(0.4) and elves_see == previous["elves"]:
+			previous["amount"] += amount
+			previous["point"] = point
+			return
+	_damage_event_id += 1
+	var event := {"id": _damage_event_id, "tick": tick, "point": point, "target": target, "kind": kind,
+		"amount": amount, "troll": troll_sees, "elves": elves_see, "periodic": periodic}
+	damage_events.append(event)
+	if periodic:
+		_periodic_damage_event = event
 
 
 func _blink(unit: Unit, target: Vector2, reach: float) -> bool:
@@ -2499,8 +2524,9 @@ func resolve_unit_attack(owner: int, order: Dictionary, damage: float) -> void:
 			_hit_structure(cell, impact, false, hunter_building_point(cell, building["kind"]), "hit")
 		else:
 			var armor := building_armor(building)
-			building["health"] -= damage * 100.0 / (100.0 + armor)
-			_attack_alert(cell, hunter_building_point(cell, building["kind"]), int(building["owner"]))
+			var dealt := minf(float(building["health"]), damage * 100.0 / (100.0 + armor))
+			building["health"] -= dealt
+			_record_damage(cell, hunter_building_point(cell, building["kind"]), int(building["owner"]), dealt, building["kind"])
 			if building["health"] <= 0.0:
 				_remove_building(cell)
 				_rebuild_routes()

@@ -48,6 +48,7 @@ var terrain_view: TerrainView
 var construction_markers: Dictionary = {}
 var remembered_bodies: Dictionary = {}
 var income_popups: Dictionary = {}
+var damage_popups: Dictionary = {}
 var ui_sounds: MatchSounds
 var combat_sounds: MatchSounds
 var last_tower_audio_tick: int = -1
@@ -837,6 +838,7 @@ func _refresh_view(alpha: float) -> void:
 					SceneDetails.animate_swing(rig, simulation.hunter_swing_target - unit.position, phase, simulation.hunter_swing_impact_phase())
 	_refresh_visibility()
 	_refresh_income_popups(alpha)
+	_refresh_damage_popups(alpha)
 	_refresh_attacks(alpha)
 	_refresh_combat_sounds()
 	_refresh_game_status()
@@ -1097,7 +1099,6 @@ func _show_building_card() -> void:
 	if kind == "barracks":
 		stats += "\nПехота %d/%d" % [simulation.army_count(int(building["owner"]), "hire_infantry", true), simulation.content["military"]["infantry"]["limit"]]
 	elif kind == "hunter_camp":
-		stats += " · Броня %.0f" % simulation.building_armor(building)
 		if active_player == 2:
 			stats += "\nВолки %d/%d" % [simulation.army_count(2, "hire_wolf", true), simulation.content["military"]["wolves"]["limit"]]
 		else:
@@ -1114,15 +1115,10 @@ func _show_building_card() -> void:
 			stats += "   ·   Ратуша %d ур." % ceili((float(building["level"]) + 1.0) * 0.5)
 	match kind:
 		"wall":
-			var armor := simulation.building_armor(building)
 			var tiers: Array = definition["tiers"]
-			stats += "\n%s   ·   Броня %.0f   ·   −%.0f%% урона" % [
-				tiers[int(building["level"]) - 1],
-				armor, simulation.building_armor_reduction(building) * 100.0
-			]
+			stats += "\n%s" % tiers[int(building["level"]) - 1]
 		"gate":
 			stats += "   ·   " + ("Открыты" if building["open"] else "Закрыты")
-			stats += "\nБроня %.0f" % simulation.building_armor(building)
 			if simulation.gate_repairs.has(anchor):
 				stats += "   ·   Ремонт"
 		"camp":
@@ -2099,6 +2095,70 @@ func _refresh_income_popups(alpha: float) -> void:
 		if not active.has(id):
 			income_popups[id].queue_free()
 			income_popups.erase(id)
+
+
+func _refresh_damage_popups(alpha: float) -> void:
+	var shown: Dictionary = {}
+	var now := Time.get_ticks_msec()
+	var viewer := "troll" if active_player == 2 else "elves"
+	if not _hunter_blind():
+		for event: Dictionary in simulation.damage_events:
+			if not event[viewer]:
+				continue
+			var target: Variant = event["target"]
+			var body: StaticBody3D
+			if target is Vector2i:
+				body = building_bodies.get(target)
+			elif target.begins_with("unit:"):
+				body = bodies.get(int(target.get_slice(":", 1)))
+			else:
+				body = worker_bodies.get(int(target.get_slice(":", 1)))
+			if body != null and not body.visible:
+				continue
+			var id: int = event["id"]
+			var popup: Dictionary = damage_popups.get(id, {})
+			var elapsed := (simulation.tick - int(event["tick"]) + alpha) / simulation.ticks_per_second
+			var age := maxf(elapsed, (now - int(popup.get("started", now))) / 1000.0) / 0.9
+			if popup.is_empty():
+				if age >= 1.0:
+					continue
+				var number := Label3D.new()
+				number.font_size = 42
+				number.pixel_size = 0.01
+				number.outline_size = 10
+				number.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+				number.no_depth_test = true
+				add_child(number)
+				popup = {"label": number, "started": now}
+				damage_popups[id] = popup
+			shown[id] = true
+			var label: Label3D = popup["label"]
+			label.visible = age < 1.0
+			if not label.visible:
+				continue
+			var amount := float(event["amount"])
+			var text := "−" + ("%.1f" % amount).trim_suffix(".0") if amount >= 0.05 else "<0.1"
+			if label.text != text:
+				label.text = text
+			var height := 1.75
+			if body != null and body.has_meta("health"):
+				var health: WorldHealth = body.get_meta("health")
+				height = health.position.y + 0.35
+			elif target is Vector2i:
+				height = _building_mesh(event["kind"]).size.y + 0.45
+			elif target == "unit:2":
+				height = 3.1
+			var drift := float(posmod(id, 7) - 3) * 0.11
+			label.position = _world(event["point"]) + Vector3(drift, height + age * 1.0, 0.0)
+			var fade := 1.0 - smoothstep(0.35, 1.0, age)
+			var tint := Color("#ffc276") if event["periodic"] else Color("#ff8c76")
+			tint.a = fade
+			label.modulate = tint
+			label.outline_modulate = Color(0.17, 0.04, 0.035, fade)
+	for id: int in damage_popups.keys():
+		if not shown.has(id):
+			damage_popups[id]["label"].queue_free()
+			damage_popups.erase(id)
 
 
 func _send_command(command: Dictionary, queued: bool = false) -> bool:
