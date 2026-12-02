@@ -49,7 +49,7 @@ static func definitions() -> Dictionary:
 	for id: String in CAMERA:
 		items[id] = [CAMERA[id][0], CAMERA[id][1], "Камера"]
 	for slot: int in range(BAG_KEYS.size()):
-		items["item_%d" % slot] = ["Использовать предмет %d" % (slot + 1), BAG_KEYS[slot], "Инвентарь тролля"]
+		items["item_%d" % slot] = ["Использовать предмет %d" % (slot + 1), BAG_KEYS[slot], "Инвентарь"]
 	var config: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/prototype.json"))
 	for kind: String in config["buildings"]:
 		var definition: Dictionary = config["buildings"][kind]

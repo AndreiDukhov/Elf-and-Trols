@@ -2,6 +2,8 @@ extends Node
 
 const LanDiscovery := preload("res://network/lan_discovery.gd")
 const MatchState := preload("res://simulation/match_state.gd")
+const PlayerColors := preload("res://data/player_colors.gd")
+const ElfAppearance := preload("res://data/elf_appearance.gd")
 const MAP_LOAD_TIMEOUT_MS := 60_000
 const START_DELAY_SECONDS := 5
 
@@ -201,33 +203,33 @@ func _open_vote(round_id: int) -> void:
 		voting_opened.emit()
 
 
-func submit_ballot(role: String, map_id: String) -> bool:
-	if not voting or not _valid_ballot(role, map_id):
+func submit_ballot(role: String, map_id: String, color_id: String = "", appearance: Dictionary = {}) -> bool:
+	if not voting or not _valid_ballot(role, map_id, color_id):
 		return false
 	if hosting:
-		return _record_ballot(1, role, map_id)
+		return _record_ballot(1, role, map_id, color_id, appearance)
 	if multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 		return false
-	_request_ballot.rpc_id(1, _vote_round, role, map_id)
+	_request_ballot.rpc_id(1, _vote_round, role, map_id, color_id, appearance)
 	return true
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _request_ballot(round_id: int, role: String, map_id: String) -> void:
+func _request_ballot(round_id: int, role: String, map_id: String, color_id: String = "", appearance: Dictionary = {}) -> void:
 	if hosting and round_id == _vote_round:
-		_record_ballot(multiplayer.get_remote_sender_id(), role, map_id)
+		_record_ballot(multiplayer.get_remote_sender_id(), role, map_id, color_id, appearance)
 
 
-func _valid_ballot(role: String, map_id: String) -> bool:
-	return role in ["elf", "troll"] and map_presets.has(map_id)
+func _valid_ballot(role: String, map_id: String, color_id: String) -> bool:
+	return role in ["elf", "troll"] and map_presets.has(map_id) and (color_id.is_empty() or PlayerColors.PALETTE.has(color_id))
 
 
-func _record_ballot(peer_id: int, role: String, map_id: String) -> bool:
-	if not hosting or not voting or not _valid_ballot(role, map_id) or _ballots.has(peer_id):
+func _record_ballot(peer_id: int, role: String, map_id: String, color_id: String, appearance: Dictionary) -> bool:
+	if not hosting or not voting or not _valid_ballot(role, map_id, color_id) or _ballots.has(peer_id):
 		return false
 	if peer_id != 1 and not multiplayer.get_peers().has(peer_id):
 		return false
-	_ballots[peer_id] = {"role": role, "map": map_id}
+	_ballots[peer_id] = {"role": role, "map": map_id, "color": color_id, "appearance": ElfAppearance.normalize(appearance)}
 	_refresh_vote()
 	return true
 
@@ -312,8 +314,17 @@ func assign_roles(people: PackedInt32Array, selected_roles: Dictionary, seed_val
 
 
 func _start_voted_match(people: PackedInt32Array, roles: Dictionary, counts: Dictionary) -> void:
+	var assigned := assign_roles(people, roles, _vote_seed)
+	var preferred_colors := {}
+	var elf_looks := {}
+	for id: int in people:
+		var player: int = assigned[id]
+		if player != 2:
+			preferred_colors[player] = _ballots[id]["color"]
+			elf_looks[player] = _ballots[id]["appearance"]
 	var config := {
-		"map": choose_map(counts, _vote_seed), "seed": _vote_seed, "roles": assign_roles(people, roles, _vote_seed),
+		"map": choose_map(counts, _vote_seed), "seed": _vote_seed, "roles": assigned,
+		"colors": PlayerColors.assign(assigned.values(), preferred_colors), "elf_looks": elf_looks,
 		"bots": maxi(0, _participants - people.size()),
 		"extra_humans": people.size() - 2
 	}

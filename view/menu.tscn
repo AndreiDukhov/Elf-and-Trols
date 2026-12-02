@@ -1,7 +1,8 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://view/menu.gd" id="1"]
 [ext_resource type="Script" path="res://view/session_setup.gd" id="2"]
+[ext_resource type="Texture2D" path="res://view/menu_background.png" id="3"]
 
 [node name="Menu" type="Control"]
 layout_mode = 3
@@ -12,15 +13,89 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1")
 
-[node name="Background" type="ColorRect" parent="."]
+[node name="Background" type="TextureRect" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 mouse_filter = 2
-color = Color(0.064, 0.107, 0.093, 1)
+texture = ExtResource("3")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="Front" type="PanelContainer" parent="."]
+custom_minimum_size = Vector2(296, 0)
+layout_mode = 1
+anchor_right = 0.335
+anchor_bottom = 1.0
+grow_vertical = 2
+
+[node name="Inset" type="MarginContainer" parent="Front"]
+layout_mode = 2
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_right = 28
+theme_override_constants/margin_top = 18
+theme_override_constants/margin_bottom = 18
+
+[node name="Content" type="VBoxContainer" parent="Front/Inset"]
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 10
+
+[node name="Title" type="Label" parent="Front/Inset/Content"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 48
+theme_override_constants/line_spacing = -4
+text = "ЭЛЬФЫ
+И ТРОЛЛЬ"
+
+[node name="Divider" type="ColorRect" parent="Front/Inset/Content"]
+custom_minimum_size = Vector2(0, 2)
+layout_mode = 2
+mouse_filter = 2
+color = Color(0.76, 0.54, 0.31, 0.76)
+
+[node name="Solo" type="Button" parent="Front/Inset/Content"]
+custom_minimum_size = Vector2(0, 51)
+layout_mode = 2
+alignment = 0
+text = "Соло-режим"
+
+[node name="Online" type="Button" parent="Front/Inset/Content"]
+custom_minimum_size = Vector2(0, 51)
+layout_mode = 2
+alignment = 0
+text = "Мультиплеер"
+disabled = true
+
+[node name="Lan" type="Button" parent="Front/Inset/Content"]
+custom_minimum_size = Vector2(0, 51)
+layout_mode = 2
+alignment = 0
+text = "Локальная игра"
+
+[node name="Customize" type="Button" parent="Front/Inset/Content"]
+custom_minimum_size = Vector2(0, 51)
+layout_mode = 2
+alignment = 0
+text = "Внешность эльфа"
+
+[node name="Settings" type="Button" parent="Front/Inset/Content"]
+custom_minimum_size = Vector2(0, 51)
+layout_mode = 2
+alignment = 0
+text = "Настройки"
+
+[node name="Quit" type="Button" parent="Front/Inset/Content"]
+custom_minimum_size = Vector2(0, 51)
+layout_mode = 2
+alignment = 0
+text = "Выход"
 
 [node name="Center" type="CenterContainer" parent="."]
+visible = false
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -45,7 +120,7 @@ theme_override_constants/separation = 9
 layout_mode = 2
 theme_override_font_sizes/font_size = 34
 horizontal_alignment = 1
-text = "Эльфы и тролль"
+text = "Локальная игра"
 
 [node name="Participants" type="HBoxContainer" parent="Center/Panel/Margin/Content"]
 layout_mode = 2
@@ -60,11 +135,6 @@ layout_mode = 2
 min_value = 3.0
 max_value = 7.0
 value = 3.0
-
-[node name="Start" type="Button" parent="Center/Panel/Margin/Content"]
-custom_minimum_size = Vector2(0, 39)
-layout_mode = 2
-text = "Локальный матч"
 
 [node name="LobbyName" type="LineEdit" parent="Center/Panel/Margin/Content"]
 layout_mode = 2
@@ -124,6 +194,10 @@ theme_override_colors/font_color = Color(0.79, 0.68, 0.55, 1)
 autowrap_mode = 2
 text = "Роль и карту выбирают перед началом матча."
 
+[node name="Back" type="Button" parent="Center/Panel/Margin/Content"]
+layout_mode = 2
+text = "В главное меню"
+
 [node name="SessionSetup" type="CenterContainer" parent="."]
 visible = false
 layout_mode = 1
@@ -136,25 +210,19 @@ script = ExtResource("2")
 
 [node name="Version" type="Label" parent="."]
 layout_mode = 1
-anchors_preset = 2
-anchor_top = 1.0
-anchor_bottom = 1.0
-offset_left = 16.0
-offset_top = -34.0
-offset_bottom = -12.0
-mouse_filter = 2
-theme_override_colors/font_color = Color(0.79, 0.68, 0.55, 1)
-theme_override_font_sizes/font_size = 14
-
-[node name="Settings" type="Button" parent="."]
-layout_mode = 1
+anchors_preset = 3
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -144.0
-offset_top = 16.0
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = -148.0
+offset_top = -43.0
 offset_right = -16.0
-offset_bottom = 46.0
-text = "Настройки"
+offset_bottom = -14.0
+horizontal_alignment = 1
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.95, 0.85, 0.71, 1)
+theme_override_font_sizes/font_size = 14
 
 [node name="ServerBrowser" type="CenterContainer" parent="."]
 visible = false

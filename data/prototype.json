@@ -74,9 +74,9 @@
     "wall": {"description": "Дополнительное укрепление на две клетки в ширину. Улучшения повышают прочность и броню.", "name": "Стена", "size": 2, "max_level": 6, "tiers": ["Деревянная", "Укреплённая", "Каменная", "Стальная", "Рунная", "Зачарованная"], "health": 100, "armor": 0, "armor_scale": 100, "cost": 10, "upgrade_cost": 20, "upgrade_health": 50, "upgrade_armor": 12, "magic_resistance": [0.0, 0.0, 0.08, 0.12, 0.20, 0.30], "model": "res://models/wall.glb"},
     "gate": {"description": "Перекрывают вход на холм и открывают улучшения ратуши и казармы. Выдели ворота, чтобы открыть или закрыть створки.", "name": "Ворота", "size": 2, "depth": 6, "cost": 20, "health": 300, "armor": 15, "upgrade_cost_per_level": 30, "upgrade_health": 85, "upgrade_armor": 9, "max_level": 15, "upgrade_requirements": {"6": {"camp": 2}, "11": {"camp": 3}}, "model": ""},
     "tower": {"description": "Быстро стреляет по троллю в радиусе действия.", "name": "Стреловая башня", "size": 1, "damage": 8, "shot_interval": 1.0, "health": 125, "upgrade_cost_per_level": 85, "upgrade_wood_cost_per_level": 6, "upgrade_health": 50, "cost": 85, "damage_per_second": 8, "range": 6, "model": "res://models/tower.glb"},
-    "mine": {"description": "Автоматически добывает золото. Улучшения увеличивают доход.", "name": "Золотая шахта", "tech": 2, "upgrade_requirements": {"3": {"camp": 2}, "5": {"camp": 3}}, "size": 2, "health": 125, "cost": 45, "wood_cost": 80, "resource": "gold", "income": 3, "upgrade_income": 2, "upgrade_cost_per_level": 40, "upgrade_wood_cost_per_level": 60, "upgrade_health": 35, "model": ""},
+    "mine": {"description": "Автоматически добывает золото. Улучшения увеличивают доход.", "name": "Золотая шахта", "tiers": ["Шурф с рельсами", "Кран с бадьёй", "Подъёмная эстакада", "Машинное отделение", "Подъёмная башня", "Механизированный рудник"], "tech": 2, "upgrade_requirements": {"3": {"camp": 2}, "5": {"camp": 3}}, "size": 2, "health": 125, "cost": 45, "wood_cost": 80, "resource": "gold", "income": 3, "upgrade_income": 2, "upgrade_cost_per_level": 40, "upgrade_wood_cost_per_level": 60, "upgrade_health": 35, "model": ""},
     "mill": {"description": "Нанимает лесорубов Т1–Т3. Рабочие рубят ближайшие доступные деревья и приносят груз на лесопилку.", "name": "Лесопилка", "size": 2, "health": 120, "cost": 30, "model": ""},
-    "crystal": {"description": "Производит кристаллы для магической и ядовитой башен.", "name": "Кристальный карьер", "size": 2, "health": 125, "cost": 100, "wood_cost": 25, "tech": 3, "resource": "crystals", "income": 1, "upgrade_income": 1, "upgrade_cost_per_level": 65, "model": ""},
+    "crystal": {"description": "Добывает кристаллы для исследований и продвинутых построек. Доступен с ратушей II уровня.", "name": "Кристальный карьер", "size": 2, "health": 125, "cost": 100, "wood_cost": 25, "tech": 2, "resource": "crystals", "income": 1, "upgrade_income": 1, "upgrade_cost_per_level": 65, "model": ""},
     "cannon": {"specialization": true, "description": "Редкие залпы с высоким физическим уроном.", "name": "Пушечная башня", "size": 1, "health": 150, "cost": 185, "wood_cost": 38, "tech": 2, "damage": 34, "shot_interval": 2.2, "range": 7, "upgrade_cost_per_level": 105, "upgrade_wood_cost_per_level": 12, "upgrade_health": 50, "model": ""},
     "frost": {"specialization": true, "description": "Выстрелы замедляют движение и атаки тролля.", "name": "Ледяная башня", "size": 1, "health": 125, "cost": 200, "wood_cost": 38, "tech": 2, "damage": 10, "shot_interval": 1.3, "range": 6, "effect": "frost", "effect_seconds": 1.5, "effect_power": 0.28, "upgrade_cost_per_level": 105, "upgrade_wood_cost_per_level": 12, "upgrade_health": 40, "model": ""},
     "fire": {"specialization": true, "description": "Выстрелы поджигают тролля и наносят периодический урон.", "name": "Огненная башня", "size": 1, "health": 125, "cost": 200, "wood_cost": 44, "tech": 2, "damage": 9, "shot_interval": 1.1, "range": 6, "effect": "burn", "effect_seconds": 2.5, "effect_power": 8, "upgrade_cost_per_level": 105, "upgrade_wood_cost_per_level": 12, "upgrade_health": 40, "model": ""},
@@ -86,11 +86,11 @@
     "hunter_camp": {"description": "Крепость тролля. Каждый уровень добавляет 4 золота в секунду. Если эльфы её разрушат, они победят.", "name": "Крепость тролля", "size": 4, "health": 5000, "armor": 40, "max_level": 6, "upgrade_cost_per_level": 300, "resource": "gold", "income": 0, "upgrade_income": 4, "model": ""},
     "repair": {"description": "Нанимает инженеров, которые подходят к зданиям и чинят их. Каждый уровень казармы открывает следующий тир.", "name": "Казарма инженеров", "size": 2, "health": 150, "cost": 70, "wood_cost": 12, "tech": 2, "max_level": 3, "upgrade_cost_per_level": 55, "upgrade_health": 40, "upgrade_requirements": {"2": {"camp": 2, "gate": 2}, "3": {"camp": 3, "research": 2}}, "model": ""},
     "watch": {"description": "Увеличивает радиус обнаружения тролля.", "name": "Обсерватория", "size": 1, "health": 115, "cost": 55, "wood_cost": 8, "tech": 2, "sight": 16, "upgrade_cost_per_level": 35, "upgrade_health": 35, "model": ""},
-    "research": {"description": "Открывает исследования для всей базы: от брони до дохода.", "name": "Исследовательский центр", "max_level": 3, "upgrade_requirements": {"3": {"camp": 3}}, "size": 2, "health": 150, "cost": 80, "wood_cost": 15, "tech": 2, "upgrade_cost_per_level": 45, "upgrade_health": 40, "model": ""},
+    "research": {"description": "Открывает исследования для всей базы: от брони до дохода.", "name": "Исследовательский центр", "max_level": 3, "upgrade_requirements": {"3": {"camp": 3}}, "size": 2, "health": 150, "cost": 80, "wood_cost": 15, "tech": 2, "upgrade_cost_per_level": 45, "upgrade_crystals_per_level": 3, "upgrade_health": 40, "model": ""},
     "elf_shop": {"description": "Продаёт эльфу зелья и снаряжение для защиты и ремонта.", "name": "Лавка эльфов", "size": 1, "health": 100, "cost": 60, "wood_cost": 10, "tech": 2, "upgrade_cost_per_level": 30, "upgrade_health": 30, "model": ""},
     "shop": {"name": "Лавка", "size": 1, "model": "res://models/hunter_shop.glb"},
     "tree": {"name": "Дерево", "size": 1, "wood": 30, "regrow_seconds": 12, "model": "res://models/tree.glb"},
-    "camp": {"description": "Даёт золото и открывает новые технологии. Для второго и третьего уровней нужны свои ворота соответствующего уровня.", "name": "Ратуша", "upgrade_requirements": {"2": {"gate": 2}, "3": {"gate": 3}}, "cost": 0, "size": 2, "health": 250, "max_level": 3, "upgrade_health": 100, "income_per_second": 2, "upgrade_cost_per_level": 100, "upgrade_income": 2, "model": "res://models/camp.glb"}
+    "camp": {"description": "Даёт золото и открывает новые технологии. Палатка постепенно превращается в крепость. Для улучшений нужны свои ворота.", "name": "Ратуша", "tiers": ["Палатка", "Дом старосты", "Большая ратуша", "Крепость"], "upgrade_requirements": {"2": {"gate": 2}, "3": {"gate": 3}, "4": {"gate": 8}}, "cost": 0, "size": 2, "health": 250, "max_level": 4, "upgrade_health": 100, "income_per_second": 2, "upgrade_cost_per_level": 100, "upgrade_income": 2, "model": ""}
   },
   "military": {
     "recovery": {"range": 5, "infantry_hp_per_second": 7, "champion_hp_per_second": 12},
@@ -149,21 +149,25 @@
     "teleport": {"description": "Переносит героя по направлению курсора к ближайшей доступной точке в пределах дальности.", "name": "Блинк героя", "key": "R", "target": "point", "mana": 30, "cooldown": 21, "range": 15}
   },
   "elf_supplies": {
-    "heal": {"name": "Лечебное зелье", "cost": 18, "power": 40},
-    "mana": {"name": "Зелье маны", "cost": 18, "power": 40},
-    "ward": {"name": "Свиток защиты", "cost": 30, "power": 0.36, "duration": 8},
-    "tools": {"name": "Аварийный набор", "cost": 32, "power": 0.60, "duration": 24}
+    "heal": {"name": "Лечебное зелье", "description": "Мгновенно восстанавливает 40 здоровья.", "icon": "stat:health", "effect": "heal", "crystal_cost": 3, "power": 40},
+    "mana": {"name": "Зелье маны", "description": "Мгновенно восстанавливает 40 маны.", "icon": "stat:mana", "effect": "mana", "crystal_cost": 3, "power": 40},
+    "ward": {"name": "Свиток защиты", "description": "На 8 с снижает получаемый эльфом урон на 36%.", "icon": "ability:shield", "effect": "shield", "crystal_cost": 5, "power": 0.36, "duration": 8},
+    "tools": {"name": "Аварийный набор", "description": "На 24 с усиливает ремонт эльфа на 60% от базового значения.", "icon": "hammer", "effect": "tools", "crystal_cost": 5, "power": 0.60, "duration": 24},
+    "wind": {"name": "Зелье ветра", "description": "На 7 с повышает скорость движения на 2,5 клетки в секунду.", "icon": "ability:escape", "effect": "escape", "crystal_cost": 5, "power": 2.5, "duration": 7},
+    "mist": {"name": "Порошок тумана", "description": "Скрывает эльфа от тролля на 7 с. Строительство и другие действия могут снять скрытность.", "icon": "ability:hide", "effect": "hide", "crystal_cost": 7, "power": 1, "duration": 7},
+    "haste": {"name": "Свиток зодчего", "description": "На 12 с ускоряет строительство и работы в своих зданиях в полтора раза.", "icon": "ability:hasten", "effect": "hasten", "crystal_cost": 8, "power": 1.5, "duration": 12},
+    "renewal": {"name": "Эликсир обновления", "description": "Восстанавливает по 8 здоровья в секунду на протяжении 10 с.", "icon": "ability:regrowth", "effect": "restoration", "crystal_cost": 6, "power": 8, "duration": 10}
   },
   "research": {
-    "damage": {"description": "Башни наносят на 20% больше базового урона за ранг.", "name": "Наконечники", "cost": 105, "wood": 24, "power": 0.2},
-    "rate": {"description": "Каждый ранг добавляет 18% к темпу стрельбы башен.", "name": "Быстрый взвод", "cost": 115, "wood": 29, "power": 0.18},
-    "armor": {"description": "Каждый ранг даёт всем сооружениям +12 брони.", "name": "Укрепление", "cost": 120, "wood": 32, "power": 12},
-    "repair": {"description": "Каждый ранг усиливает ремонт сооружений на 30% от базового значения.", "name": "Инструменты", "cost": 105, "wood": 20, "power": 0.3},
-    "economy": {"description": "Каждый ранг увеличивает доход от зданий на 25% от базового значения.", "name": "Управление", "cost": 135, "wood": 26, "power": 0.25},
-    "range": {"description": "За каждый ранг башни стреляют на одну клетку дальше.", "name": "Дальномеры", "lab": 2, "cost": 130, "wood": 32, "power": 1},
-    "resist": {"description": "Каждый ранг добавляет 23 процентных пункта защиты сооружений от магии. Предел сопротивления — 80%.", "name": "Защитные руны", "lab": 3, "cost": 155, "wood": 32, "crystals": 8, "power": 0.23},
-    "arcane_unlock": {"name": "Магические ядра", "description": "Открывает Магическую башню в списке специализаций.", "lab": 3, "once": true, "cost": 290, "wood": 72, "crystals": 24},
-    "poison_unlock": {"name": "Алхимические снаряды", "description": "Открывает Ядовитую башню в списке специализаций.", "lab": 3, "once": true, "cost": 255, "wood": 72, "crystals": 19}
+    "damage": {"description": "Башни наносят на 20% больше базового урона за ранг.", "name": "Наконечники", "cost": 105, "wood": 24, "crystal_surcharge": 1, "power": 0.2},
+    "rate": {"description": "Каждый ранг добавляет 18% к темпу стрельбы башен.", "name": "Быстрый взвод", "cost": 115, "wood": 29, "crystal_surcharge": 2, "power": 0.18},
+    "armor": {"description": "Каждый ранг даёт всем сооружениям +12 брони.", "name": "Укрепление", "cost": 120, "wood": 32, "crystal_surcharge": 3, "power": 12},
+    "repair": {"description": "Каждый ранг усиливает ремонт сооружений на 30% от базового значения.", "name": "Инструменты", "cost": 105, "wood": 20, "crystal_surcharge": 1, "power": 0.3},
+    "economy": {"description": "Каждый ранг увеличивает доход от зданий на 25% от базового значения.", "name": "Управление", "cost": 135, "wood": 26, "crystal_surcharge": 4, "power": 0.25},
+    "range": {"description": "За каждый ранг башни стреляют на одну клетку дальше.", "name": "Дальномеры", "lab": 2, "cost": 130, "wood": 32, "crystal_surcharge": 6, "power": 1},
+    "resist": {"description": "Каждый ранг добавляет 23 процентных пункта защиты сооружений от магии. Предел сопротивления — 80%.", "name": "Защитные руны", "lab": 3, "cost": 155, "wood": 32, "crystal_surcharge": 10, "crystals": 8, "power": 0.23},
+    "arcane_unlock": {"name": "Магические ядра", "description": "Открывает Магическую башню в списке специализаций.", "lab": 3, "once": true, "cost": 290, "wood": 72, "crystal_surcharge": 48, "crystals": 24},
+    "poison_unlock": {"name": "Алхимические снаряды", "description": "Открывает Ядовитую башню в списке специализаций.", "lab": 3, "once": true, "cost": 255, "wood": 72, "crystal_surcharge": 32, "crystals": 19}
   },
   "hunter_damage_gold_multiplier": 0.8,
   "hunter_outpost": {

@@ -37,6 +37,11 @@ void fragment() {
 		float splitting = smoothstep(0.64, 0.85, fiber);
 		ALBEDO = surface_tint.rgb * (0.66 + fiber * 0.39 + coarse * 0.19 - splitting * 0.23);
 		ROUGHNESS = 0.79 + detail * 0.17;
+	} else if (surface_kind == 3) {
+		float weave = sin(p.x * 140.0) * sin(p.y * 140.0);
+		float crease = grain(p * vec2(15.0, 3.5));
+		ALBEDO = surface_tint.rgb * (0.82 + crease * 0.15 + detail * 0.08 + weave * 0.035);
+		ROUGHNESS = 0.96;
 	} else {
 		vec2 tile_size = surface_kind == 2 ? vec2(0.21, 0.24) : vec2(0.48, 0.31);
 		vec2 tile = p / tile_size;

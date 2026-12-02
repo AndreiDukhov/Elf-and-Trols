@@ -15,6 +15,7 @@ func spawn(state, cell: Vector2i, tier: String) -> bool:
 	crew[_next_id] = {"unit": unit, "owner": state.buildings[cell]["owner"],
 		"tier": int(tier), "target": NONE, "retry": 0, "working": false}
 	_next_id -= 1
+	state.send_to_rally(unit, cell)
 	return true
 
 

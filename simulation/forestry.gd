@@ -87,6 +87,7 @@ func spawn(state, cell: Vector2i, rank: String) -> bool:
 		"tier": int(rank), "capacity": int(tier["load"]), "chop_rate": int(tier["chop_per_second"]),
 		"tree": NONE, "load": 0, "progress": 0, "retry": 0, "scan": 0, "returning": false}
 	_next_id += 1
+	state.send_to_rally(unit, cell)
 	return true
 
 
@@ -102,6 +103,8 @@ func _step_worker(state, id: int, worker: Dictionary) -> void:
 	if worker["returning"]:
 		if state._beside_construction(unit.position, home):
 			state.record_income(mill, int(worker["owner"]), "wood", int(worker["load"]))
+			worker["unloaded_tick"] = state.tick
+			worker["unloaded_from"] = unit.position
 			worker["load"] = 0
 			worker["returning"] = false
 		elif state.tick >= int(worker["retry"]):

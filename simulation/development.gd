@@ -27,6 +27,8 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 	var job := action
 	match action:
 		"upgrade_building", "upgrade_camp":
+			if kind == "tower" and level == 1:
+				return {"error": "Сначала выбери специализацию башни"}
 			if action == "upgrade_camp" and kind != "camp":
 				return {"error": "Выбери ратушу"}
 			if level >= int(definition.get("max_level", 6)):
@@ -41,7 +43,8 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 				return {"error": reason}
 			var amount := int(definition["upgrade_cost_per_level"]) * level if definition.has("upgrade_cost_per_level") else int(definition["upgrade_cost"])
 			var timber := int(definition.get("upgrade_wood_cost_per_level", 0)) * level
-			price = {"gold": amount, "wood": timber, "crystals": 0}
+			var crystals := int(definition.get("upgrade_crystals_per_level", 0)) * level
+			price = {"gold": amount, "wood": timber, "crystals": crystals}
 			job = "upgrade"
 		"research":
 			var study: Dictionary = state.content["research"].get(key, {})
@@ -62,8 +65,8 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 				return {"error": "Выбери обычную стрелковую башню"}
 			if running.get("job") == "specialize" or pending.any(func(order: Dictionary) -> bool: return order["type"] == "specialize"):
 				return {"error": "Специализация уже заказана"}
-			if level < 2:
-				return {"error": "Стрелковая башня · нужен уровень 2"}
+			if level != 1:
+				return {"error": "Специализация доступна только башне I уровня"}
 			var tech := int(variant.get("tech", 0))
 			if state.tech_level(owner) < tech:
 				return {"error": "Ратуша · нужен уровень %d" % tech}
@@ -131,6 +134,8 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 			var item: Dictionary = state.content["elf_supplies"].get(key, {})
 			if kind != "elf_shop" or item.is_empty():
 				return {"error": "Выбери лавку эльфов"}
+			if not state.elf_bag_has_space(owner, projected):
+				return {"error": "Инвентарь заполнен"}
 			duration = 0
 			price = state._price(item)
 		_:

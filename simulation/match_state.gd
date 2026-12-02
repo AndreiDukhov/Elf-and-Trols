@@ -10,6 +10,8 @@ const Warband = preload("res://simulation/warband.gd")
 const HunterSight = preload("res://simulation/hunter_sight.gd")
 const UNIT_ORDERS := ["move_to", "attack", "gather_wood", "repair", "visit_shop", "cast",
 	"build_structure", "place_wall", "remove_wall", "build_tower", "build_gate", "build_camp"]
+const ELF_BAG_SLOTS := 6
+const RALLY_BUILDINGS := ["barracks", "repair", "mill", "hunter_camp"]
 const BUILDING_ORDERS := ["research", "upgrade_building", "upgrade_camp", "specialize", "hire_engineer", "hire_woodcutter", "elf_purchase", "hire_infantry", "hire_wolf", "hire_champion"]
 const ORDER_LIMIT := 32
 const BUILDING_QUEUE_LIMIT := 10
@@ -44,6 +46,7 @@ var _periodic_damage_event: Dictionary = {}
 var buildings: Dictionary = {}
 var gold: Dictionary = {}
 var hunter_inventory: Array[String] = []
+var elf_inventories: Dictionary = {}
 var hunter_outpost: Dictionary
 var _outpost_cell: Vector2i
 var hunter_attack: Dictionary = {}
@@ -288,6 +291,8 @@ func _apply_order(player_id: int, command: Dictionary) -> bool:
 				return cell is Vector2i and engineers.order_repair(self, player_id, id, cell)
 			var target: Variant = command.get("target")
 			return target is Vector2 and engineers.move(self, player_id, id, target)
+		"set_rally":
+			return _set_rally(player_id, command)
 		"clear_building_queue":
 			var cell: Variant = command.get("cell")
 			return cell is Vector2i and _clear_building_queue(player_id, building_anchor(cell))
@@ -299,7 +304,9 @@ func _apply_order(player_id: int, command: Dictionary) -> bool:
 			return _cast(player_id, str(command.get("ability", "")), command)
 		"use_item":
 			var slot: Variant = command.get("slot")
-			return player_id == 2 and slot is int and _use_item(unit, slot)
+			if not slot is int:
+				return false
+			return _use_item(unit, slot) if player_id == 2 else _use_elf_supply(player_id, slot)
 		"craft":
 			return player_id == 2 and _craft(unit, str(command.get("item", "")))
 		"repair":
@@ -430,9 +437,10 @@ func step() -> void:
 
 func _travel(unit: Unit, distance: float, scouting: bool = false, avoid_changes: bool = false) -> void:
 	unit.previous_position = unit.position
-	if unit.health <= 0.0 or unit.has_effect("stun", tick):
+	if unit.path.is_empty() or unit.health <= 0.0 or unit.has_effect("stun", tick):
 		return
 	var grid: AStarGrid2D = _grids[unit.size]
+	var others := _live_units()
 	while distance > 0.0 and not unit.path.is_empty():
 		if (scouting or avoid_changes) and unit.position == unit.center(unit.anchor):
 			var blocked := _blocked_step(grid, unit.anchor, unit.path[0])
@@ -441,6 +449,16 @@ func _travel(unit: Unit, distance: float, scouting: bool = false, avoid_changes:
 					_record_hunter_collision(unit, blocked)
 				_stop_unit(unit)
 				break
+		if unit.position == unit.center(unit.anchor):
+			var span := Vector2i.ONE * unit.size
+			var sweep := Rect2i(unit.anchor, span).merge(Rect2i(unit.path[0], span))
+			if _occupied_by_units(sweep, unit, others):
+				unit.blocked_ticks += 1
+				if unit.blocked_ticks >= 6:
+					unit.blocked_ticks = 0
+					_route_with_clearance(unit, unit.center(unit.path.back()), scouting)
+				break
+		unit.blocked_ticks = 0
 		var next := unit.center(unit.path[0])
 		var remaining := unit.position.distance_to(next)
 		unit.position = unit.position.move_toward(next, distance)
@@ -451,6 +469,95 @@ func _travel(unit: Unit, distance: float, scouting: bool = false, avoid_changes:
 		unit.path.remove_at(0)
 		if unit.anchor == unit.destination:
 			unit.destination = Vector2i(-1, -1)
+
+
+func _live_units() -> Array[Unit]:
+	var living: Array[Unit] = []
+	for unit: Unit in units.values():
+		if unit.health > 0.0:
+			living.append(unit)
+	for crew: Dictionary in [forestry.workers, engineers.crew, warband.fighters]:
+		for member: Dictionary in crew.values():
+			living.append(member["unit"])
+	return living
+
+
+func _occupied_by_units(area: Rect2i, unit: Unit, crowd: Array[Unit]) -> bool:
+	for other: Unit in crowd:
+		if other != unit and other.travel_footprint().intersects(area):
+			return true
+	return false
+
+
+func supports_rally(building: Dictionary) -> bool:
+	return building.get("kind") in RALLY_BUILDINGS
+
+
+func _set_rally(player: int, command: Dictionary) -> bool:
+	var cell: Variant = command.get("cell")
+	var point: Variant = command.get("target")
+	if not cell is Vector2i or not point is Vector2 or not point.is_finite() or not Rect2(0, 0, size, size).has_point(point):
+		return false
+	var building := building_at(cell)
+	if building.get("owner") != player or not supports_rally(building):
+		return false
+	building["rally"] = point
+	return true
+
+
+func send_to_rally(unit: Unit, cell: Vector2i) -> void:
+	var building: Dictionary = buildings[cell]
+	var point: Variant = building.get("rally")
+	if point is Vector2:
+		var scouting := int(building["owner"]) == 2
+		if not _route_with_clearance(unit, point, scouting):
+			var grid := _make_grid(unit.size, true) if scouting else _grids[unit.size] as AStarGrid2D
+			_route_move(unit, point, grid, true)
+
+
+func _route_with_clearance(unit: Unit, point: Vector2, scouting: bool) -> bool:
+	var grid := _make_grid(unit.size, true) if scouting else _grids[unit.size] as AStarGrid2D
+	var reserved: Array[Rect2i] = []
+	var temporary_blocks: Array[Vector2i] = []
+	for other: Unit in _live_units():
+		if other == unit:
+			continue
+		var area := other.travel_footprint()
+		for y: int in range(area.position.y, area.end.y):
+			for x: int in range(area.position.x, area.end.x):
+				for offset_y: int in range(unit.size):
+					for offset_x: int in range(unit.size):
+						var cell := Vector2i(x - offset_x, y - offset_y)
+						if grid.is_in_boundsv(cell) and not grid.is_point_solid(cell):
+							grid.set_point_solid(cell)
+							temporary_blocks.append(cell)
+		if other.destination.x >= 0:
+			reserved.append(Rect2i(other.destination, Vector2i.ONE * other.size))
+	var center := Vector2i((point - Vector2.ONE * float(unit.size) * 0.5).round())
+	var candidates: Array[Vector2i] = []
+	for y: int in range(-3, 4):
+		for x: int in range(-3, 4):
+			var cell := center + Vector2i(x, y)
+			if not grid.is_in_boundsv(cell) or grid.is_point_solid(cell):
+				continue
+			var area := Rect2i(cell, Vector2i.ONE * unit.size)
+			if reserved.any(func(at: Rect2i) -> bool: return at.intersects(area)):
+				continue
+			candidates.append(cell)
+	candidates.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		var da := unit.center(a).distance_squared_to(point)
+		var db := unit.center(b).distance_squared_to(point)
+		return a.y < b.y or (a.y == b.y and a.x < b.x) if da == db else da < db)
+	var routed := false
+	for cell: Vector2i in candidates:
+		if cell == unit.anchor and cell != center:
+			continue
+		if _route_move(unit, unit.center(cell), grid, false):
+			routed = true
+			break
+	for cell: Vector2i in temporary_blocks:
+		grid.set_point_solid(cell, false)
+	return routed
 
 
 func _blocked_step(grid: AStarGrid2D, from: Vector2i, to: Vector2i) -> Vector2i:
@@ -614,6 +721,7 @@ func _approach_construction(unit: Unit, area: Rect2i) -> bool:
 	if unit.position != unit.center(start) and not unit.path.is_empty():
 		start = unit.path[0]
 	var search := area.grow(1)
+	var crowd := _live_units()
 	var best: Array[Vector2i] = []
 	var best_distance := INF
 	for z: int in range(search.position.y, search.end.y):
@@ -622,6 +730,8 @@ func _approach_construction(unit: Unit, area: Rect2i) -> bool:
 			if not grid.is_in_boundsv(candidate) or grid.is_point_solid(candidate):
 				continue
 			if not _beside_construction(unit.center(candidate), area):
+				continue
+			if _occupied_by_units(Rect2i(candidate, Vector2i.ONE * unit.size), unit, crowd):
 				continue
 			var route := grid.get_id_path(start, candidate)
 			var distance := _route_length(route)
@@ -1001,14 +1111,17 @@ func research_lab_level(key: String, rank: int) -> int:
 
 func research_price(player_id: int, key: String, rank: int = -1) -> Dictionary:
 	var steps := research_rank(player_id, key) if rank < 0 else rank
-	var price := _price(content["research"][key])
+	var study: Dictionary = content["research"][key]
+	var price := _price(study)
+	var advanced_crystals: bool = price["crystals"] == 0 and research_lab_level(key, steps) >= 3
+	price["crystals"] += int(study.get("crystal_surcharge", 0))
 	for level: int in range(steps):
 		for resource: String in price:
 			if int(price[resource]) > HALF_MAX_PRICE:
 				return {}
 			price[resource] *= 2
-	if research_lab_level(key, steps) >= 3 and price["crystals"] == 0:
-		price["crystals"] = 8 + steps * 4
+	if advanced_crystals:
+		price["crystals"] += 8 + steps * 4
 	return price
 
 
@@ -1116,7 +1229,7 @@ func _step_buildings() -> void:
 		var effect: String = stats["effect"]
 		var power: float = stats["power"]
 		var duration: float = stats["duration"]
-		_damage_hunter(stats["damage"], effect in ["mana_burn", "burn", "poison"])
+		_damage_hunter(stats["damage"], effect in ["mana_burn", "burn", "poison"], false, building["kind"])
 		if effect == "mana_burn":
 			hunter.mana = maxf(0.0, hunter.mana - power)
 		elif not effect.is_empty() and not hunter.has_effect("unbroken", tick):
@@ -1386,6 +1499,7 @@ func _approach_target(hunter: Unit, area: Rect2, reach: float) -> bool:
 	if midway:
 		start = hunter.path[0]
 	var bounds := area.grow(reach + float(hunter.size) * 0.5)
+	var crowd := _live_units()
 	var best: Array[Vector2i] = []
 	var best_distance := INF
 	for z: int in range(floori(bounds.position.y), ceili(bounds.end.y)):
@@ -1394,6 +1508,8 @@ func _approach_target(hunter: Unit, area: Rect2, reach: float) -> bool:
 			if not grid.is_in_boundsv(anchor) or grid.is_point_solid(anchor):
 				continue
 			if _distance_to_area(hunter.center(anchor), area) > reach * reach or not _can_strike_height(hunter.center(anchor), area):
+				continue
+			if _occupied_by_units(Rect2i(anchor, Vector2i.ONE * hunter.size), hunter, crowd):
 				continue
 			var route := grid.get_id_path(start, anchor)
 			var distance := _route_length(route)
@@ -1847,14 +1963,14 @@ func _spend_stat(hunter: Unit, stat: String, paid: bool) -> bool:
 	return true
 
 
-func _damage_hunter(amount: float, magical: bool, periodic: bool = false) -> void:
+func _damage_hunter(amount: float, magical: bool, periodic: bool = false, impact: String = "melee") -> void:
 	var hunter: Unit = units[2]
 	var reduction := hunter_magic_resist() if magical else hunter_armor_reduction()
 	var adaptation := "adapt_magic" if magical else "adapt_physical"
 	reduction += hunter.effect(adaptation, tick) + hunter.effect("unbroken", tick)
 	var old_health := hunter.health
 	hunter.health = maxf(0.0, hunter.health - amount * (1.0 - clampf(reduction, 0.0, 0.85)))
-	_record_damage("unit:2", hunter.position, 2, old_health - hunter.health, "", periodic)
+	_record_damage("unit:2", hunter.position, 2, old_health - hunter.health, "", periodic, "" if periodic else impact)
 	if hero.passive("adapt") > 0.0:
 		hunter.apply_effect(adaptation, minf(hero.passive("adapt"), hunter.effect(adaptation, tick) + 0.012), tick + _ticks(8))
 
@@ -1870,6 +1986,9 @@ func _step_mana_and_effects() -> void:
 			rate += hero.bonus("mana_regeneration")
 			if hunter_at_outpost():
 				rate *= 3.0
+		else:
+			var restoration := unit.effect("restoration", tick) / ticks_per_second
+			unit.health = minf(float(unit.definition["health"]), unit.health + restoration)
 		unit.mana = minf(max_mana(id), unit.mana + rate / ticks_per_second)
 	if hunter.health > 0.0:
 		var periodic := hunter.effect("burn", tick) + hunter.effect("poison", tick)
@@ -1886,7 +2005,7 @@ func _step_mana_and_effects() -> void:
 		damage_events.pop_front()
 
 
-func _record_damage(target: Variant, point: Vector2, owner: int, amount: float, kind: String = "", periodic: bool = false) -> void:
+func _record_damage(target: Variant, point: Vector2, owner: int, amount: float, kind: String = "", periodic: bool = false, impact: String = "") -> void:
 	if amount <= 0.0:
 		return
 	_attack_alert(target, point, owner)
@@ -1901,7 +2020,7 @@ func _record_damage(target: Variant, point: Vector2, owner: int, amount: float, 
 			return
 	_damage_event_id += 1
 	var event := {"id": _damage_event_id, "tick": tick, "point": point, "target": target, "kind": kind,
-		"amount": amount, "troll": troll_sees, "elves": elves_see, "periodic": periodic}
+		"amount": amount, "troll": troll_sees, "elves": elves_see, "periodic": periodic, "impact": impact}
 	damage_events.append(event)
 	if periodic:
 		_periodic_damage_event = event
@@ -2056,18 +2175,51 @@ func _base_action(player_id: int, action: String, cell: Vector2i, key: String) -
 			var item: Dictionary = content["elf_supplies"].get(key, {})
 			if item.is_empty() or unit.position.distance_to(hunter_building_point(anchor, "elf_shop")) > 3.25:
 				return false
-			var power := float(item["power"])
-			match key:
-				"heal":
-					unit.health = minf(float(unit.definition["health"]), unit.health + power)
-				"mana":
-					unit.mana = minf(max_mana(player_id), unit.mana + power)
-				"ward", "tools":
-					var effect := "shield" if key == "ward" else "tools"
-					unit.apply_effect(effect, power, tick + _ticks(float(item["duration"])))
-			_effect("item", unit.position, 1.5, player_id)
+			var bag := elf_bag(player_id)
+			var slot := bag.find("")
+			if slot < 0:
+				return false
+			bag[slot] = key
 			return true
 	return false
+
+
+func elf_bag(player: int) -> Array:
+	if not elf_inventories.has(player):
+		var bag: Array = []
+		bag.resize(ELF_BAG_SLOTS)
+		bag.fill("")
+		elf_inventories[player] = bag
+	return elf_inventories[player]
+
+
+func elf_bag_has_space(player: int, projected: bool) -> bool:
+	var free := elf_bag(player).count("")
+	if projected:
+		for queue: Array in building_orders.values():
+			for order: Dictionary in queue:
+				if order["owner"] == player and order["type"] == "elf_purchase":
+					free -= 1
+	return free > 0
+
+
+func _use_elf_supply(player: int, slot: int) -> bool:
+	var bag := elf_bag(player)
+	if slot < 0 or slot >= bag.size() or bag[slot].is_empty():
+		return false
+	var unit: Unit = units[player]
+	var item: Dictionary = content["elf_supplies"][bag[slot]]
+	var power := float(item["power"])
+	match str(item.get("effect", "")):
+		"heal":
+			unit.health = minf(float(unit.definition["health"]), unit.health + power)
+		"mana":
+			unit.mana = minf(max_mana(player), unit.mana + power)
+		var effect:
+			unit.apply_effect(effect, power, tick + _ticks(float(item["duration"])))
+	bag[slot] = ""
+	_effect("item", unit.position, 1.5, player)
+	return true
 
 
 func _repair_once(anchor: Vector2i, player_id: int, base_amount: float = 0.0, by_elf: bool = true) -> bool:
@@ -2487,6 +2639,7 @@ func _spawn_champion(cell: Vector2i, player: int) -> bool:
 	gathering.erase(player)
 	repair_orders.erase(player)
 	warband.activate_champion(player, unit)
+	send_to_rally(unit, cell)
 	return true
 
 

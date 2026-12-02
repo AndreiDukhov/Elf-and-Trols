@@ -2,11 +2,15 @@ extends CenterContainer
 
 const RtsIcon := preload("res://view/rts_icon.gd")
 const StoneSkin := preload("res://view/stone_skin.gd")
+const PlayerColors := preload("res://data/player_colors.gd")
 
-signal confirmed(role: String, map_id: String)
+signal confirmed(role: String, map_id: String, color_id: String)
 signal cancelled()
 
 var networked := false
+var solo_participants: SpinBox
+var _solo_row: HBoxContainer
+var _color_options: OptionButton
 var _submitted := false
 var _roles := ButtonGroup.new()
 var _maps := ButtonGroup.new()
@@ -44,6 +48,31 @@ func configure(presets: Dictionary) -> void:
 		portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		portrait.show_mark("elf" if role == "elf" else "hunter")
 		button.add_child(portrait)
+
+	var color_row := HBoxContainer.new()
+	content.add_child(color_row)
+	_label(color_row, "Цвет эльфа", 16).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_color_options = OptionButton.new()
+	_color_options.custom_minimum_size.x = 205
+	_color_options.add_item("Автоматически")
+	_color_options.set_item_metadata(0, "")
+	_color_options.select(0)
+	for id: String in PlayerColors.PALETTE:
+		var swatch := Image.create_empty(18, 18, false, Image.FORMAT_RGBA8)
+		swatch.fill(PlayerColors.color(id))
+		_color_options.add_icon_item(ImageTexture.create_from_image(swatch), PlayerColors.PALETTE[id]["name"])
+		_color_options.set_item_metadata(_color_options.item_count - 1, id)
+	_color_options.tooltip_text = "При совпадении один игрок получит свободный цвет."
+	color_row.add_child(_color_options)
+
+	_solo_row = HBoxContainer.new()
+	content.add_child(_solo_row)
+	_label(_solo_row, "Участники", 16).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	solo_participants = SpinBox.new()
+	solo_participants.min_value = 3
+	solo_participants.max_value = 7
+	solo_participants.value = 3
+	_solo_row.add_child(solo_participants)
 
 	var map_header := HBoxContainer.new()
 	content.add_child(map_header)
@@ -86,6 +115,7 @@ func configure(presets: Dictionary) -> void:
 
 func open(is_networked: bool, is_host: bool = false) -> void:
 	networked = is_networked
+	_solo_row.visible = not networked
 	_title.text = "Голосование перед матчем" if networked else "Локальный матч"
 	_confirm.text = "Подтвердить голос" if networked else "Начать матч"
 	_back.text = "Назад" if not networked else ("Отменить запуск" if is_host else "Покинуть лобби")
@@ -119,6 +149,7 @@ func update_counts(counts: Dictionary, submitted: int, total: int) -> void:
 
 func set_submitted(submitted: bool) -> void:
 	_submitted = submitted
+	_color_options.disabled = submitted
 	for button: Button in _choices:
 		button.disabled = submitted
 	_refresh_confirm()
@@ -155,4 +186,4 @@ func _submit() -> void:
 	var role: String = _roles.get_pressed_button().get_meta("choice_id")
 	var map_id: String = _maps.get_pressed_button().get_meta("choice_id")
 	set_submitted(true)
-	confirmed.emit(role, map_id)
+	confirmed.emit(role, map_id, _color_options.get_selected_metadata())

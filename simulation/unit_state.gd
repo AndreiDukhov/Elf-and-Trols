@@ -8,6 +8,7 @@ var anchor: Vector2i
 var position: Vector2
 var previous_position: Vector2
 var path: Array[Vector2i] = []
+var blocked_ticks := 0
 
 
 func center(cell: Vector2i) -> Vector2:

@@ -18,6 +18,7 @@ func spawn(state, cell: Vector2i, owner: int, kind: String, key: String = "") ->
 	fighters[_next_id] = {"unit": unit, "owner": owner, "kind": kind, "tier": int(key),
 		"order": {}, "next_hit": 0, "scan_at": 0, "swing": -100, "facing": Vector2.ZERO}
 	_next_id += 1
+	state.send_to_rally(unit, cell)
 	return true
 
 

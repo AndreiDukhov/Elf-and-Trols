@@ -7,7 +7,6 @@ const RESEARCH_ICONS := {
 	"repair": "hammer", "economy": "coins", "range": "signal", "resist": "rune",
 	"arcane_unlock": "orb", "poison_unlock": "poison_flask",
 }
-const SUPPLY_ICONS := {"heal": "stat:health", "mana": "stat:mana", "ward": "ability:shield", "tools": "hammer"}
 
 var slots: HFlowContainer
 var caption: Label
@@ -145,7 +144,8 @@ func _presentation(content: Dictionary, job: Dictionary) -> Array:
 		"hire_champion":
 			return [content["units"]["champion"]["name"], "crown", ""]
 		"elf_purchase":
-			return [content["elf_supplies"][key]["name"], SUPPLY_ICONS[key], ""]
+			var item: Dictionary = content["elf_supplies"][key]
+			return [item["name"], item["icon"], ""]
 	return ["", "", ""]
 
 

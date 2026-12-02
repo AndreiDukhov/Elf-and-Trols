@@ -199,7 +199,7 @@ func _refresh_building_actions(player_id: int, building: Dictionary, cell: Vecto
 	building_actions["upgrade"].visible = own and (definition.has("upgrade_cost") or definition.has("upgrade_cost_per_level"))
 	building_actions["gate"].visible = own and kind == "gate"
 	building_actions["research_menu"].visible = own and kind == "research"
-	building_actions["specialize_menu"].visible = own and kind == "tower"
+	building_actions["specialize_menu"].visible = own and kind == "tower" and int(building["level"]) == 1
 	building_actions["engineer_menu"].visible = own and kind == "repair"
 	building_actions["infantry_menu"].visible = own and kind == "barracks"
 	building_actions["champion_menu"].visible = own and kind == "barracks" and int(building["level"]) >= 3

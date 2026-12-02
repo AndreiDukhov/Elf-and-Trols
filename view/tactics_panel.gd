@@ -144,6 +144,14 @@ func _add_choice(key: String, learn: bool) -> void:
 		button.add_child(mark)
 		mark.show_mark("tower" if definition.has("damage") or key == "watch" else (key if key in ["wall", "gate"] else "camp"))
 		button.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if mode == "elf_shop":
+		var mark := Icon.new()
+		mark.position = Vector2(6, 9)
+		mark.size = Vector2(28, 32)
+		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mark.show_mark(state.content["elf_supplies"][key]["icon"])
+		button.add_child(mark)
+		button.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	if mode == "skills" and not learn:
 		var mark := Icon.new()
 		mark.position = Vector2(6, 7)
@@ -164,8 +172,10 @@ func _add_choice(key: String, learn: bool) -> void:
 func refresh() -> void:
 	if mode in ["research", "engineers", "specialize", "elf_shop", "woodcutters", "infantry", "wolves", "champions"] and anchor.x >= 0 and not state.buildings.has(anchor):
 		close_panel()
-	if mode == "specialize" and anchor.x >= 0 and state.building_at(anchor).get("kind") != "tower":
-		close_panel()
+	if mode == "specialize" and anchor.x >= 0:
+		var tower := state.building_at(anchor)
+		if tower.get("kind") != "tower" or int(tower.get("level", 0)) != 1:
+			close_panel()
 	if mode.is_empty():
 		return
 	var heading: String = TITLES[mode]
@@ -262,11 +272,12 @@ func _job_button(button: Button, name: String, description: String, action: Stri
 	var cost := ""
 	if job.has("price"):
 		var price: Dictionary = job["price"]
-		cost = "%d з." % price["gold"]
-		if int(price["wood"]) > 0:
-			cost += " · %d др." % price["wood"]
-		if int(price["crystals"]) > 0:
-			cost += " · %d кр." % price["crystals"]
+		var resources := PackedStringArray()
+		for resource: String in ["gold", "wood", "crystals"]:
+			if int(price[resource]) > 0:
+				var suffix: String = {"gold": "з.", "wood": "др.", "crystals": "кр."}[resource]
+				resources.append("%d %s" % [price[resource], suffix])
+		cost = " · ".join(resources)
 	var details := cost if reason.is_empty() else reason
 	button.text = "%s\n%s" % [name, details]
 	button.tooltip_text = "%s\n%s\n%s" % [name, description, details]

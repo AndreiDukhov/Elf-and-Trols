@@ -4,6 +4,7 @@ signal changed
 
 const FILE := "user://settings.ini"
 const GameBindings := preload("res://view/game_bindings.gd")
+const ElfAppearance := preload("res://data/elf_appearance.gd")
 const BINDING_REVISION := 1
 const LEGACY_PING_DEFAULTS := {"ping": -MOUSE_BUTTON_MIDDLE, "camera_drag": KEY_SPACE, "call_champion": KEY_N}
 const DEFAULTS := {
@@ -14,6 +15,7 @@ const DEFAULTS := {
 var values := DEFAULTS.duplicate()
 var binding_definitions: Dictionary = {}
 var bindings: Dictionary = {}
+var elf_appearance := ElfAppearance.normalize({})
 
 
 func _ready() -> void:
@@ -21,6 +23,10 @@ func _ready() -> void:
 	_reset_bindings()
 	var file := ConfigFile.new()
 	if file.load(FILE) == OK:
+		var appearance := {}
+		for key: String in ElfAppearance.OPTIONS:
+			appearance[key] = file.get_value("elf", key, 0)
+		elf_appearance = ElfAppearance.normalize(appearance)
 		_load_bindings(file)
 		for key: String in DEFAULTS:
 			var value: Variant = file.get_value("game", key, DEFAULTS[key])
@@ -117,6 +123,15 @@ func binding_label(id: String) -> String:
 	return GameBindings.label(int(bindings.get(id, 0)))
 
 
+func save_elf_appearance(appearance: Dictionary) -> Error:
+	var previous := elf_appearance
+	elf_appearance = ElfAppearance.normalize(appearance)
+	var error := save()
+	if error != OK:
+		elf_appearance = previous
+	return error
+
+
 func save() -> Error:
 	var file := ConfigFile.new()
 	for key: String in values:
@@ -124,6 +139,8 @@ func save() -> Error:
 	file.set_value("controls", "revision", BINDING_REVISION)
 	for id: String in bindings:
 		file.set_value("controls", id, bindings[id])
+	for key: String in elf_appearance:
+		file.set_value("elf", key, elf_appearance[key])
 	return file.save(FILE)
 
 

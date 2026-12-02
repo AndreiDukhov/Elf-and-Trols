@@ -2,15 +2,16 @@ extends Control
 
 const MatchState = preload("res://simulation/match_state.gd")
 const RtsCamera = preload("res://view/rts_camera.gd")
+const PlayerColors := preload("res://data/player_colors.gd")
 
 const FRAME := Color("#c6a77a")
 const LAND := Color("#52665a")
 const HILL := Color("#899663")
 const RAMP := Color("#aa946d")
 const TROLL := Color("#fa9461")
-const ALLY := Color("#a2e2c7")
 
 var simulation: MatchState
+var elf_colors: Dictionary
 var camera: RtsCamera
 var player: int = 1
 var dragging: bool = false
@@ -19,9 +20,10 @@ var hunter_fog: ImageTexture
 @onready var bindings: Node = get_node("/root/PlayerSettings")
 
 
-func configure(state: MatchState, map_camera: RtsCamera) -> void:
+func configure(state: MatchState, map_camera: RtsCamera, colors: Dictionary = {}) -> void:
 	simulation = state
 	camera = map_camera
+	elf_colors = colors
 
 
 func refresh(active_player: int) -> void:
@@ -93,7 +95,7 @@ func _draw() -> void:
 		var fighter: RefCounted = member["unit"]
 		var troll_team: bool = member["owner"] == 2
 		if (player == 2 and (troll_team or simulation.hunter_can_see(fighter.position))) or (player != 2 and (not troll_team or simulation.elf_can_see(fighter.position))):
-			draw_circle(_pixel(fighter.position), 1.8, TROLL if troll_team else ALLY)
+			draw_circle(_pixel(fighter.position), 1.8, TROLL if troll_team else PlayerColors.color(elf_colors.get(member["owner"], "")))
 	for id: int in simulation.units:
 		var unit: RefCounted = simulation.units[id]
 		if unit.health <= 0.0:
@@ -104,7 +106,7 @@ func _draw() -> void:
 			continue
 		var point := _pixel(unit.position)
 		draw_circle(point, 4.0 if id == player else 3.2, Color("#122126"), true, -1.0, true)
-		draw_circle(point, 2.7 if id == player else 2.0, TROLL if id == 2 else ALLY, true, -1.0, true)
+		draw_circle(point, 2.7 if id == player else 2.0, TROLL if id == 2 else PlayerColors.color(elf_colors.get(id, "")), true, -1.0, true)
 	_draw_camera()
 	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.010)
 	for alert: Dictionary in simulation.alerts.values():
@@ -134,7 +136,7 @@ func _mark_building(point: Vector2, building: Dictionary, remembered: bool = fal
 			color = Color("#39594a")
 			width = 2.1
 		"camp":
-			color = Color("#d5d8ad")
+			color = PlayerColors.color(elf_colors.get(building["owner"], ""))
 			width = 4.8
 		"hunter_camp":
 			color = TROLL
