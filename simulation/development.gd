@@ -27,8 +27,6 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 	var job := action
 	match action:
 		"upgrade_building", "upgrade_camp":
-			if kind == "tower" and level == 1:
-				return {"error": "Сначала выбери специализацию башни"}
 			if action == "upgrade_camp" and kind != "camp":
 				return {"error": "Выбери ратушу"}
 			if level >= int(definition.get("max_level", 6)):

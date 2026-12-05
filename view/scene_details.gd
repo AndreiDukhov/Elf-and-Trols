@@ -1133,93 +1133,329 @@ static func pose_gate(body: StaticBody3D, opening: float) -> void:
 		collider.position = hinge.position + offset.rotated(Vector3.UP, angle)
 
 
-static func _make_tower(parent: Node3D, kind: String, size: Vector3, color: Color, level: int) -> void:
-	var height := size.y
-	var width := size.x
-	var stone := STONE.lerp(color, 0.10 + level * 0.06)
-	if kind == "tower" and level == 1:
-		stone = TIMBER.lerp(COPPER, 0.31)
-	_frustum(parent, Vector3(0, 0.19, 0), width * 0.49, width * 0.57, 0.38, STONE, 8)
-	_surface(_frustum(parent, Vector3(0, height * 0.45, 0), width * 0.34, width * 0.44, height * 0.77, stone.darkened(0.19), 8), 1 if kind == "tower" and level == 1 else 0)
-	for side: float in [-1.0, 1.0]:
-		_box(parent, Vector3(0, height * 0.56, side * width * 0.37), Vector3(width * 0.19, height * 0.17, 0.06), TRIM.darkened(0.18))
-		_box(parent, Vector3(0, height * 0.56, side * width * 0.40), Vector3(width * 0.073, height * 0.13, 0.045), Color("#253239"))
-	var tier := 1 + ((level - 1) >> 1)
-	for i: int in range(level + 1):
-		var y := height * lerpf(0.22, 0.72, float(i) / level)
-		_frustum(parent, Vector3(0, y, 0), width * 0.41, width * 0.42, 0.065, TRIM if i == level else stone, 8)
-	_frustum(parent, Vector3(0, height * 0.81, 0), width * 0.59, width * 0.35, height * 0.18, stone, 8)
-	for side_x: float in [-1.0, 1.0]:
-		for side_z: float in [-1.0, 1.0]:
-			_box(parent, Vector3(side_x * width * 0.31, height * 0.87, side_z * width * 0.31), Vector3(width * 0.23, 0.19 + tier * 0.10, width * 0.23), color.darkened(0.19))
-			if level >= 3:
-				_frustum(parent, Vector3(side_x * width * 0.31, height * 0.41, side_z * width * 0.31), width * 0.066, width * 0.133, height * 0.64, stone.lightened(0.16), 5)
-	if kind == "tower" or kind == "cannon":
-		var weapon := Node3D.new()
-		weapon.name = "TowerWeapon"
-		weapon.position.y = height * 0.92
-		parent.add_child(weapon)
-		if kind == "cannon":
-			_frustum(weapon, Vector3(0, 0.027, -0.13), 0.125 + tier * 0.022, 0.17 + tier * 0.021, 0.58, METAL).rotation.x = -PI * 0.5
-			_frustum(weapon, Vector3(0, 0.027, -0.414), 0.134 + tier * 0.022, 0.134 + tier * 0.022, 0.057, TRIM).rotation.x = PI * 0.5
-			_ellipsoid(weapon, Vector3(0, 0.027, -0.446), Vector3(0.16, 0.16, 0.022), Color("#192424"))
-			for index: int in range(tier + 1):
-				_frustum(weapon, Vector3(0, 0.027, -0.27 + index * 0.113), 0.159 + index * 0.018, 0.159 + index * 0.018, 0.033, COPPER.darkened(0.36), 10).rotation.x = PI * 0.5
-			if level >= 4:
-				for side: float in [-1, 1]:
-					_box(weapon, Vector3(side * 0.18, -0.04, 0.025), Vector3(0.095, 0.19, 0.32), TRIM)
-		else:
-			for side: float in [-1.0, 1.0]:
-				var bow := _box(weapon, Vector3(side * 0.17, 0.018, -0.065), Vector3(0.29 + tier * 0.05, 0.073, 0.10), COPPER)
-				bow.rotation.y = side * 0.45
-			_box(weapon, Vector3(0, 0.045, -0.07), Vector3(0.094, 0.078, 0.57), METAL)
-	elif kind == "watch":
-		_frustum(parent, Vector3(0, height * 0.99, 0), 0.06, width * 0.53, 0.42 + tier * 0.065, METAL, 6)
-		_ellipsoid(parent, Vector3(0, height * 1.13, 0), Vector3(0.22, 0.2, 0.22) * (1.0 + tier * 0.14), Color("#e1d087"))
-	else:
-		var crown := Node3D.new()
-		crown.name = "TowerCrystal"
-		crown.position.y = height * 0.96
-		parent.add_child(crown)
-		match kind:
-			"frost":
-				_crystal(crown, Vector3(0, -0.07, 0), 0.15 + tier * 0.025, 0.45 + tier * 0.11, color.lightened(0.27))
-				for index: int in range(2 + tier * 2):
-					var angle := index * TAU / (2 + tier * 2)
-					var shard := _crystal(crown, Vector3(cos(angle) * 0.29, -0.20, sin(angle) * 0.29), 0.068, 0.29 + tier * 0.068, color)
-					shard.rotation = Vector3(sin(angle) * 0.45, angle, -cos(angle) * 0.45)
-			"fire":
-				_frustum(crown, Vector3(0, -0.025, 0), 0.30 + tier * 0.032, 0.18, 0.22, METAL, 10)
-				_frustum(crown, Vector3(0, 0.081, 0), 0.26 + tier * 0.025, 0.24, 0.075, Color("#c95831"), 10)
-				for index: int in range(4 + tier):
-					var angle := index * TAU / (4 + tier)
-					var flame := _frustum(crown, Vector3(cos(angle) * 0.12, 0.22, sin(angle) * 0.12), 0.009, 0.089, 0.34 + 0.075 * (index % 3), color.lerp(Color("#ffd16f"), (index % 3) * 0.34), 5)
-					flame.rotation.z = cos(angle) * -0.27
-					var flame_material := flame.material_override as StandardMaterial3D
-					flame_material.emission_enabled = true
-					flame_material.emission = flame_material.albedo_color
-					flame_material.emission_energy_multiplier = 0.42
-			"arcane":
-				_ellipsoid(crown, Vector3.UP * 0.33, Vector3.ONE * (0.32 + tier * 0.05), color.lightened(0.41))
-				for index: int in range(tier + 1):
-					var halo := TorusMesh.new()
-					halo.inner_radius = 0.29 + index * 0.048
-					halo.outer_radius = 0.32 + index * 0.048
-					halo.ring_segments = 24
-					halo.rings = 8
-					var band := _part(crown, halo, Vector3.UP * 0.33, COPPER.lerp(color, 0.28))
-					band.rotation = Vector3(0.45 + index * 0.56, index * 0.81, index * 0.62)
-			"poison":
-				var tanks := 2 if tier == 1 else 3
-				for index: int in range(tanks):
-					var angle := index * TAU / tanks
-					var point := Vector3(cos(angle) * 0.215, 0, sin(angle) * 0.215)
-					_frustum(crown, point + Vector3.UP * 0.15, 0.128, 0.134, 0.40, color, 8)
-					for y: float in [-0.025, 0.31]:
-						_frustum(crown, point + Vector3.UP * y, 0.151, 0.151, 0.09, METAL, 8)
-					_beam(crown, point + Vector3.UP * 0.35, Vector3.UP * (0.49 + tier * 0.06), 0.069, TRIM)
-				_frustum(crown, Vector3.UP * (0.46 + tier * 0.06), 0.095, 0.051, 0.14, METAL, 7)
+static func tower_height(kind: String, level: int) -> float:
+	var rank := float(level - 1)
+	match kind:
+		"cannon":
+			return 1.09 + rank * 0.065
+		"fire", "poison":
+			return 2.00 + rank * 0.094
+		"frost", "arcane":
+			return 2.51 + rank * 0.105
+	return 2.52 + rank * 0.085
 
+
+static func _make_tower(parent: Node3D, kind: String, size: Vector3, color: Color, level: int) -> void:
+	var model := Node3D.new()
+	model.name = "TowerModel"
+	model.scale = Vector3(size.x, 1, size.z)
+	parent.add_child(model)
+	var height := tower_height(kind, level)
+	match kind:
+		"cannon":
+			_cannon_emplacement(model, height, level)
+		"frost":
+			_ice_tower(model, height, color, level)
+		"fire":
+			_fire_furnace(model, height, color, level)
+		"arcane":
+			_arcane_obelisk(model, height, color, level)
+		"poison":
+			_alchemy_tower(model, height, color, level)
+		_:
+			_ballista_tower(model, height, color, level, kind == "watch")
+	var muzzle := model.find_child("Muzzle", true, false) as Marker3D
+	if muzzle != null:
+		parent.set_meta("tower_muzzle", muzzle)
+	for part: String in ["TowerWeapon", "RecoilSlide", "TowerCrystal", "LoadedBolt"]:
+		var moving_part := model.find_child(part, true, false) as Node3D
+		if moving_part != null:
+			parent.set_meta(part, moving_part)
+
+
+static func _stone_plinth(parent: Node3D, height: float, stone: Color, rings: int = 2) -> void:
+	var course := height / rings
+	for row: int in range(rings):
+		var radius := 0.58 - row * 0.047
+		var y := (row + 0.5) * course
+		_surface(_frustum(parent, Vector3(0, y, 0), radius - 0.019, radius, course * 0.95, stone.lightened(row * 0.06), 8), 0)
+		for index: int in range(8):
+			var angle := index * TAU / 8.0 + row * PI / 8.0
+			var key_stone := _box(parent, Vector3(sin(angle) * radius * 0.91, y, cos(angle) * radius * 0.91), Vector3(0.126, course * 0.68, 0.074), stone.lightened(0.13))
+			key_stone.rotation.y = angle
+
+
+static func _tower_joint(parent: Node3D, label: String, at: Vector3) -> Node3D:
+	var joint := Node3D.new()
+	joint.name = label
+	joint.position = at
+	parent.add_child(joint)
+	return joint
+
+
+static func _tower_mouth(parent: Node3D, at: Vector3) -> void:
+	var muzzle := Marker3D.new()
+	muzzle.name = "Muzzle"
+	muzzle.position = at
+	parent.add_child(muzzle)
+
+
+static func _cast_metal(mesh: MeshInstance3D, sheen: float = 0.55) -> MeshInstance3D:
+	var material := mesh.material_override as StandardMaterial3D
+	material.metallic = sheen
+	material.roughness = 0.51
+	return mesh
+
+
+static func _charged_tower_part(mesh: MeshInstance3D, power: float = 0.72) -> void:
+	var material := mesh.material_override as StandardMaterial3D
+	material.emission_enabled = true
+	material.emission = material.albedo_color
+	material.emission_energy_multiplier = power
+
+
+static func _cannon_emplacement(parent: Node3D, height: float, level: int) -> void:
+	var iron := Color("#424b56")
+	var pedestal := height - 0.72
+	_stone_plinth(parent, pedestal, Color("#6a6b63"), 2 if level < 4 else 3)
+	_surface(_frustum(parent, Vector3(0, pedestal - 0.025, 0), 0.51, 0.54, 0.088, STONE.lightened(0.15), 8), 0)
+	var base := _frustum(parent, Vector3(0, pedestal + 0.041, 0), 0.366, 0.39, 0.09, iron, 12)
+	_cast_metal(base)
+	for index: int in range(8):
+		var angle := index * TAU / 8.0
+		_frustum(parent, Vector3(cos(angle) * 0.351, pedestal + 0.091, sin(angle) * 0.351), 0.021, 0.023, 0.034, TRIM, 6)
+	var carriage := _tower_joint(parent, "TowerWeapon", Vector3.UP * (pedestal + 0.31))
+	var wheel_radius := 0.195 + level * 0.009
+	for side: int in [-1, 1]:
+		var bracket := _surface_cannon_bracket(carriage, side, level)
+		var axle := Vector3(side * 0.329, -0.07, 0.109)
+		var rim := TorusMesh.new()
+		rim.inner_radius = wheel_radius - 0.039
+		rim.outer_radius = wheel_radius
+		rim.rings = 16
+		rim.ring_segments = 8
+		var wheel := _part(carriage, rim, axle, iron)
+		wheel.rotation.z = PI * 0.5
+		_cast_metal(wheel)
+		for spoke: int in range(6):
+			var angle := spoke * TAU / 6.0
+			_beam(carriage, axle, axle + Vector3(0, cos(angle), sin(angle)) * (wheel_radius - 0.023), 0.031, TIMBER.lightened(0.27))
+		_cast_metal(_frustum(carriage, axle, 0.074, 0.074, 0.112, TRIM.darkened(0.28), 8)).rotation.z = PI * 0.5
+		if level >= 3:
+			_beam(carriage, bracket + Vector3(0, -0.033, 0.155), Vector3(side * 0.21, -0.24, 0.50), 0.083, iron)
+	var barrel := _tower_joint(carriage, "RecoilSlide", Vector3.ZERO)
+	var length := 1.05 + (level - 1) * 0.045
+	var bore := 0.109 + level * 0.009
+	var tip := -length * 0.76
+	var back := length * 0.24
+	_cast_metal(_frustum(barrel, Vector3(0, 0, (back + tip + 0.18) * 0.5), bore + 0.044, bore + 0.078, length - 0.18, iron, 16)).rotation.x = -PI * 0.5
+	_cast_metal(_ellipsoid(barrel, Vector3(0, 0, back), Vector3(bore * 3.04, bore * 2.99, 0.145), iron))
+	for index: int in range(3 + (level >> 1)):
+		var z := lerpf(back - 0.04, tip + 0.15, float(index) / (2 + (level >> 1)))
+		var radius := lerpf(bore + 0.087, bore + 0.060, (back - z) / (back - tip))
+		_cast_metal(_frustum(barrel, Vector3(0, 0, z), radius, radius, 0.043, TRIM.lerp(COPPER, 0.35), 16)).rotation.x = -PI * 0.5
+	_cannon_muzzle(barrel, tip, bore, iron)
+	_frustum(barrel, Vector3(0, 0, tip + 0.17), bore, bore, 0.012, Color("#171719"), 16).rotation.x = -PI * 0.5
+	_tower_mouth(barrel, Vector3(0, 0, tip - 0.090))
+
+
+static func _cannon_muzzle(barrel: Node3D, tip: float, bore: float, iron: Color) -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index: int in range(16):
+		var a := Vector3(cos(index * TAU / 16.0), sin(index * TAU / 16.0), 0)
+		var b := Vector3(cos((index + 1) * TAU / 16.0), sin((index + 1) * TAU / 16.0), 0)
+		var lip := Vector3.BACK * tip
+		var collar := Vector3.BACK * (tip + 0.19)
+		var outer := bore + 0.075
+		var rim_a := a * outer + lip
+		var rim_b := b * outer + lip
+		var inner_a := a * bore + lip
+		var inner_b := b * bore + lip
+		var rear_a := a * (outer - 0.029) + collar
+		var rear_b := b * (outer - 0.029) + collar
+		var throat_a := a * bore + collar
+		var throat_b := b * bore + collar
+		for point: Vector3 in [rim_b, rim_a, inner_a, rim_b, inner_a, inner_b,
+			rim_a, rim_b, rear_b, rim_a, rear_b, rear_a, inner_b, inner_a, throat_a, inner_b, throat_a, throat_b]:
+			surface.add_vertex(point)
+	surface.generate_normals()
+	var mouth := _part(barrel, surface.commit(), Vector3.ZERO, iron.lightened(0.20))
+	_cast_metal(mouth)
+	var material := mouth.material_override as StandardMaterial3D
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+
+static func _surface_cannon_bracket(carriage: Node3D, side: int, level: int) -> Vector3:
+	var at := Vector3(side * 0.202, -0.074, 0.056)
+	var beam := _box(carriage, at, Vector3(0.122, 0.225, 0.60 + level * 0.025), TIMBER.lightened(0.18))
+	beam.rotation.x = 0.13
+	_surface(beam, 1)
+	for end: float in [-0.20, 0.22]:
+		_cast_metal(_box(carriage, at + Vector3(side * 0.055, 0.011, end), Vector3(0.034, 0.223, 0.080), METAL))
+		_box(carriage, at + Vector3(side * 0.079, 0.050, end), Vector3(0.022, 0.025, 0.031), COPPER)
+	return at
+
+
+static func _ballista_tower(parent: Node3D, height: float, tint: Color, level: int, watch: bool) -> void:
+	var wood := TIMBER.lerp(Color("#947254"), 0.51)
+	var deck := height - (0.67 if watch else 0.38)
+	_stone_plinth(parent, 0.34 + level * 0.024, STONE)
+	if level >= 3:
+		_surface(_frustum(parent, Vector3(0, deck * 0.46, 0), 0.32, 0.41, deck * 0.72, STONE.darkened(0.07), 6), 0)
+	for x: float in [-0.32, 0.32]:
+		for z: float in [-0.32, 0.32]:
+			_beam(parent, Vector3(x * 1.13, 0.33, z * 1.13), Vector3(x, deck, z), 0.123, wood.darkened(0.15))
+		_beam(parent, Vector3(x, 0.48, -0.32), Vector3(x, deck - 0.04, 0.32), 0.069, wood)
+		_beam(parent, Vector3(x, 0.48, 0.32), Vector3(x, deck - 0.04, -0.32), 0.069, wood)
+	for side: float in [-1, 1]:
+		_beam(parent, Vector3(side * 0.147, 0.2, 0.50), Vector3(side * 0.147, deck - 0.02, 0.395), 0.046, wood.lightened(0.11))
+	for rung: int in range(8):
+		_box(parent, Vector3(0, lerpf(0.38, deck - 0.14, float(rung) / 7.0), lerpf(0.50, 0.405, float(rung) / 7.0)), Vector3(0.328, 0.034, 0.041), wood)
+	for plank: int in range(5):
+		_surface(_box(parent, Vector3((plank - 2) * 0.201, deck, 0), Vector3(0.194, 0.127, 1.015), wood.lightened(float(plank % 3) * 0.06)), 1)
+	for side: int in [-1, 1]:
+		for z: float in [-0.44, 0.44]:
+			_box(parent, Vector3(side * 0.47, deck + 0.075, z), Vector3(0.108, 0.26, 0.108), wood.darkened(0.12))
+		_box(parent, Vector3(side * 0.47, deck + 0.169, 0), Vector3(0.095, 0.084, 0.994), wood)
+		_box(parent, Vector3(side * 0.47, deck - 0.15, 0.08), Vector3(0.031, 0.34, 0.24), tint)
+	if watch:
+		var lamp := _tower_joint(parent, "BeaconCage", Vector3.UP * (deck + 0.37))
+		_charged_tower_part(_ellipsoid(lamp, Vector3.ZERO, Vector3(0.284, 0.337, 0.284), Color("#f3c76f")))
+		for index: int in range(6):
+			var angle := TAU * index / 6.0
+			_box(lamp, Vector3(cos(angle) * 0.18, 0, sin(angle) * 0.18), Vector3(0.045, 0.422, 0.043), METAL)
+		_frustum(lamp, Vector3.UP * 0.243, 0.039, 0.234, 0.173, METAL, 6)
+		return
+	var weapon := _tower_joint(parent, "TowerWeapon", Vector3.UP * (deck + 0.228))
+	_box(weapon, Vector3(0, -0.092, 0.034), Vector3(0.29, 0.123, 0.386), wood.darkened(0.15))
+	_surface(_box(weapon, Vector3(0, 0, -0.035), Vector3(0.145, 0.087, 0.655), wood), 1)
+	for side: int in [-1, 1]:
+		var limb := Vector3(side * (0.395 + level * 0.020), 0.018, 0.094)
+		var joint := Vector3(side * 0.22, 0.025, -0.173)
+		_beam(weapon, Vector3(0, 0.014, -0.219), joint, 0.075, COPPER.darkened(0.26))
+		_beam(weapon, joint, limb, 0.069, wood)
+		_beam(weapon, limb, Vector3(0, 0.048, 0.235), 0.011, Color("#ddd0aa"))
+		_frustum(weapon, Vector3(side * 0.107, -0.023, 0.145), 0.045, 0.045, 0.073, METAL, 8).rotation.z = PI * 0.5
+	var bolt := _tower_joint(weapon, "LoadedBolt", Vector3(0, 0.064, 0))
+	_beam(bolt, Vector3(0, 0, 0.15), Vector3(0, 0, -0.329), 0.026, TIMBER.lightened(0.26))
+	_frustum(bolt, Vector3(0, 0, -0.35), 0.004, 0.040, 0.11, TRIM, 4).rotation.x = -PI * 0.5
+	_tower_mouth(weapon, Vector3(0, 0.065, -0.40))
+
+
+static func _ice_tower(parent: Node3D, height: float, tint: Color, level: int) -> void:
+	var stone := Color("#596c78")
+	var crown_height := height * 0.72
+	_stone_plinth(parent, 0.37, stone)
+	_surface(_frustum(parent, Vector3(0, height * 0.37, 0), 0.26, 0.39, height * 0.63, stone, 6), 0)
+	for index: int in range(6):
+		var angle := index * TAU / 6.0
+		var axis := Vector3(cos(angle), 0, sin(angle))
+		_beam(parent, axis * 0.44 + Vector3.UP * 0.32, axis * 0.297 + Vector3.UP * crown_height, 0.066, stone.lightened(0.20))
+		if index % 2 == 0:
+			_crystal(parent, axis * 0.40 + Vector3.UP * 0.53, 0.087, height * 0.35, tint, cos(angle) * 0.12)
+		for row: int in range(2 + (level >> 1)):
+			var glyph := _box(parent, axis * (0.364 - row * 0.021) + Vector3.UP * (height * 0.32 + row * 0.17), Vector3(0.047, 0.097, 0.035), tint.lightened(0.22))
+			glyph.rotation = Vector3(0.14, PI * 0.5 - angle, PI * 0.25)
+			_charged_tower_part(glyph, 0.48)
+	_frustum(parent, Vector3.UP * crown_height, 0.44, 0.292, 0.125, stone.lightened(0.20), 8)
+	var crown := _tower_joint(parent, "TowerCrystal", Vector3.UP * crown_height)
+	_crystal(crown, Vector3.UP * 0.03, 0.173 + level * 0.009, height * 0.24, tint.lightened(0.34))
+	for index: int in range(4 + (level >> 1)):
+		var angle := float(index) * TAU / (4 + (level >> 1))
+		var shard := _crystal(crown, Vector3(cos(angle) * 0.268, 0.051, sin(angle) * 0.268), 0.061, height * 0.125, tint)
+		shard.rotation = Vector3(sin(angle) * 0.46, angle, -cos(angle) * 0.46)
+	_tower_mouth(parent, Vector3.UP * (crown_height + 0.27))
+
+
+static func _fire_furnace(parent: Node3D, height: float, tint: Color, level: int) -> void:
+	var brick := Color("#875544")
+	var iron := Color("#443a3a")
+	_stone_plinth(parent, 0.32, Color("#65544e"))
+	_surface(_frustum(parent, Vector3.UP * (height * 0.36), 0.39, 0.463, height * 0.57, brick, 8), 0)
+	for y: float in [0.41, height * 0.58, height * 0.69]:
+		_cast_metal(_frustum(parent, Vector3.UP * y, 0.485, 0.485, 0.072, iron, 8))
+	for side: int in [-1, 1]:
+		var z := side * 0.43
+		_box(parent, Vector3(0, height * 0.37, z), Vector3(0.43, 0.41, 0.085), iron)
+		_charged_tower_part(_box(parent, Vector3(0, height * 0.36, z + side * 0.055), Vector3(0.265, 0.261, 0.020), tint.darkened(0.05)), 0.97)
+		for bar: int in range(5):
+			_cast_metal(_box(parent, Vector3((bar - 2) * 0.062, height * 0.36, z + side * 0.066), Vector3(0.031, 0.285, 0.030), iron))
+	for x: float in [-0.32, 0.32]:
+		for z: float in [-0.31, 0.31]:
+			_beam(parent, Vector3(x * 1.10, 0.30, z * 1.09), Vector3(x, height * 0.69, z), 0.078, iron)
+	var brazier := _tower_joint(parent, "TowerCrystal", Vector3.UP * height * 0.71)
+	_cast_metal(_frustum(brazier, Vector3.UP * 0.068, 0.432, 0.294, 0.20, iron, 10))
+	_charged_tower_part(_frustum(brazier, Vector3.UP * 0.181, 0.365, 0.333, 0.065, tint.darkened(0.17), 10))
+	for index: int in range(6 + level):
+		var angle := index * 2.4
+		var flame := _frustum(brazier, Vector3(cos(angle) * 0.133, 0.238 + (index % 3) * 0.035, sin(angle) * 0.133), 0.003, 0.10, 0.178 + (index % 4) * 0.048, tint.lerp(Color("#ffd16f"), 0.24 + (index % 3) * 0.23), 5)
+		flame.rotation.z = cos(angle) * 0.28
+		_charged_tower_part(flame, 1.11)
+	_tower_mouth(parent, Vector3.UP * (height * 0.71 + 0.31))
+
+
+static func _arcane_obelisk(parent: Node3D, height: float, tint: Color, level: int) -> void:
+	var stone := Color("#524761")
+	var socket := Vector3.UP * height * 0.75
+	_stone_plinth(parent, 0.43, stone, 3)
+	_surface(_frustum(parent, Vector3.UP * height * 0.35, 0.184, 0.345, height * 0.48, stone, 5), 0)
+	for index: int in range(5):
+		var angle := index * TAU / 5.0
+		var along := Vector3(cos(angle), 0, sin(angle))
+		var elbow := along * 0.36 + socket * 0.71
+		_beam(parent, along * 0.377 + Vector3.UP * 0.405, elbow, 0.139, stone.lightened(0.16))
+		_beam(parent, elbow, along * 0.296 + socket, 0.102, stone.lightened(0.18))
+		_charged_tower_part(_box(parent, elbow + along * 0.065, Vector3(0.062, 0.105, 0.060), tint), 0.84)
+	_frustum(parent, socket - Vector3.UP * 0.093, 0.37, 0.19, 0.122, stone, 8)
+	var rings := _tower_joint(parent, "TowerCrystal", socket + Vector3.UP * 0.262)
+	_charged_tower_part(_ellipsoid(rings, Vector3.ZERO, Vector3.ONE * (0.332 + level * 0.042), tint.lightened(0.30)), 0.96)
+	for index: int in range(2 + (level >> 1)):
+		var halo := TorusMesh.new()
+		halo.inner_radius = 0.282 + index * 0.038
+		halo.outer_radius = halo.inner_radius + 0.029
+		halo.ring_segments = 24
+		halo.rings = 8
+		var ring := _part(rings, halo, Vector3.ZERO, COPPER.lerp(tint, 0.38))
+		ring.rotation = Vector3(0.56 + index * 0.81, index * 0.59, index * 0.85)
+		_cast_metal(ring)
+	for index: int in range(3 + (level >> 1)):
+		var angle := index * TAU / (3 + (level >> 1))
+		_crystal(rings, Vector3(cos(angle) * 0.412, -0.055, sin(angle) * 0.413), 0.043, 0.142, tint.lightened(0.21), angle * 0.3)
+	_tower_mouth(parent, rings.position)
+
+
+static func _alchemy_tower(parent: Node3D, height: float, tint: Color, level: int) -> void:
+	var copper := Color("#ab774b")
+	var iron := Color("#4b503b")
+	var content := tint.lerp(Color("#a8ed62"), 0.29)
+	_stone_plinth(parent, 0.30, Color("#627058"))
+	_surface(_frustum(parent, Vector3.UP * 0.59, 0.425, 0.46, 0.55, iron, 8), 3)
+	for side: int in [-1, 1]:
+		var panel := Vector3(0, 0.559, side * 0.41)
+		_box(parent, panel, Vector3(0.380, 0.27, 0.065), iron.darkened(0.22))
+		for x: float in [-0.154, 0.154]:
+			for y: float in [-0.101, 0.101]:
+				_box(parent, panel + Vector3(x, y, side * 0.044), Vector3(0.041, 0.041, 0.027), copper)
+		var x := side * 0.265
+		var gas := _frustum(parent, Vector3(x, height * 0.55, 0.06), 0.167, 0.166, height * 0.53, content.darkened(0.22), 10)
+		_cast_metal(gas, 0.27)
+		for y: float in [height * 0.29, height * 0.46, height * 0.79]:
+			_cast_metal(_frustum(parent, Vector3(x, y, 0.06), 0.175, 0.180, 0.06, copper, 10))
+		_charged_tower_part(_box(parent, Vector3(x, height * 0.55, -0.107), Vector3(0.059, height * 0.29, 0.029), content), 0.62)
+		_beam(parent, Vector3(x, height * 0.82, 0.06), Vector3(side * 0.14, height * 0.90, 0.035), 0.064, copper)
+		if level >= 3:
+			_beam(parent, Vector3(x, 0.40, 0.245), Vector3(x, height * 0.69, 0.334), 0.086, copper)
+	_charged_tower_part(_ellipsoid(parent, Vector3(0, 0.59, -0.462), Vector3(0.20, 0.20, 0.098), content.lightened(0.13)), 0.53)
+	var valve := _frustum(parent, Vector3(0, 0.57, 0.476), 0.108, 0.108, 0.052, copper, 8)
+	valve.rotation.x = PI * 0.5
+	_beam(parent, Vector3(0, 0.44, 0.509), Vector3(0, 0.71, 0.509), 0.039, copper.darkened(0.22))
+	_frustum(parent, Vector3.UP * height * 0.84, 0.145, 0.191, 0.108, iron, 8)
+	var nozzle := _tower_joint(parent, "TowerWeapon", Vector3.UP * height * 0.90)
+	_cast_metal(_frustum(nozzle, Vector3(0, 0, -0.13), 0.084, 0.060, 0.28, copper, 10)).rotation.x = -PI * 0.5
+	_frustum(nozzle, Vector3(0, 0, -0.27), 0.096, 0.106, 0.054, iron, 8).rotation.x = -PI * 0.5
+	_charged_tower_part(_ellipsoid(nozzle, Vector3(0, 0, -0.303), Vector3(0.095, 0.095, 0.045), content), 0.95)
+	_tower_mouth(nozzle, Vector3(0, 0, -0.34))
 
 static func make_lumber_load(rig: Node3D) -> Node3D:
 	var cargo := Node3D.new()
@@ -1449,13 +1685,32 @@ static func animate_swing(rig: Node3D, direction: Vector2, phase: float, impact:
 
 
 static func animate_tower(parent: Node3D, target: Variant, phase: float, recoil: float) -> void:
-	var crystal := parent.get_node_or_null("TowerCrystal") as Node3D
-	if crystal != null:
+	if parent.has_meta("TowerCrystal"):
+		var crystal: Node3D = parent.get_meta("TowerCrystal")
 		crystal.rotation.y = phase * 0.055
-		crystal.scale = Vector3.ONE * (1.0 + 0.22 * recoil)
-	var weapon := parent.get_node_or_null("TowerWeapon") as Node3D
-	if weapon != null:
-		if target is Vector3:
-			var local := parent.to_local(target)
-			weapon.rotation.y = atan2(-local.x, -local.z)
-		weapon.rotation.x = recoil * 0.23
+		crystal.scale = Vector3.ONE * (1.0 + 0.18 * recoil)
+	if not parent.has_meta("TowerWeapon"):
+		return
+	var weapon: Node3D = parent.get_meta("TowerWeapon")
+	var pitch := 0.0
+	if target is Vector3:
+		var local := weapon.get_parent_node_3d().to_local(target) - weapon.position
+		weapon.rotation.y = atan2(-local.x, -local.z)
+		pitch = clampf(atan2(local.y, Vector2(local.x, local.z).length()), -0.43, 0.28)
+	if parent.has_meta("RecoilSlide"):
+		var barrel: Node3D = parent.get_meta("RecoilSlide")
+		barrel.position.z = recoil * 0.22
+		barrel.rotation.x = pitch + recoil * 0.09
+	else:
+		weapon.rotation.x = pitch + recoil * 0.06
+	if parent.has_meta("LoadedBolt"):
+		var bolt: Node3D = parent.get_meta("LoadedBolt")
+		bolt.visible = recoil < 0.42
+		bolt.position.z = recoil * 0.13
+
+
+static func tower_muzzle(parent: Node3D) -> Vector3:
+	if parent.has_meta("tower_muzzle"):
+		var muzzle: Marker3D = parent.get_meta("tower_muzzle")
+		return muzzle.global_position
+	return parent.global_position + Vector3.UP * 1.1

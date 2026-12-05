@@ -64,6 +64,8 @@ var hunter_last_damage_gold: int = 0
 var hunter_last_damage_gold_tick: int = -1
 var _bots: Dictionary = {}
 var firing_towers: Array[Vector2i] = []
+var tower_shots: Array[Dictionary] = []
+var _tower_shot_id := 0
 var gold_income_events: Array[Dictionary] = []
 var _building_income_remainders: Dictionary = {}
 var terrain: Terrain
@@ -1190,6 +1192,8 @@ func passive_income(player_id: int, resource: String) -> float:
 
 func _step_buildings() -> void:
 	firing_towers.clear()
+	while not tower_shots.is_empty() and tick - int(tower_shots[0]["tick"]) >= _ticks(0.65):
+		tower_shots.pop_front()
 	while not gold_income_events.is_empty() and tick - int(gold_income_events[0]["tick"]) >= income_pop_ticks():
 		gold_income_events.pop_front()
 	var hunter: Unit = units[2]
@@ -1222,9 +1226,12 @@ func _step_buildings() -> void:
 		building["next_shot"] = tick + _ticks(stats["interval"])
 		building["last_shot"] = tick
 		building["shot_target"] = target.position
+		_tower_shot_id += 1
+		tower_shots.append({"id": _tower_shot_id, "tick": tick, "cell": anchor, "kind": building["kind"],
+			"point": target.position, "wolf": wolf, "elves": elf_can_see(target.position)})
+		firing_towers.append(anchor)
 		if wolf != 0:
 			_hit_crew_member(wolf, stats["damage"], owner)
-			firing_towers.append(anchor)
 			continue
 		var effect: String = stats["effect"]
 		var power: float = stats["power"]
@@ -1234,7 +1241,6 @@ func _step_buildings() -> void:
 			hunter.mana = maxf(0.0, hunter.mana - power)
 		elif not effect.is_empty() and not hunter.has_effect("unbroken", tick):
 			hunter.apply_effect(effect, minf(0.8, power) if effect == "frost" else power, tick + _ticks(duration))
-		firing_towers.append(anchor)
 
 
 func income_pop_ticks() -> int:

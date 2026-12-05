@@ -21,6 +21,7 @@ const StoneSkin = preload("res://view/stone_skin.gd")
 const PlayerColors := preload("res://data/player_colors.gd")
 const ElfAppearance := preload("res://data/elf_appearance.gd")
 const HunterImpact := preload("res://view/hunter_impact.gd")
+const TowerProjectile := preload("res://view/tower_projectile.gd")
 const Footprints := preload("res://view/footprints.gd")
 const IMPACT_HEARING_RADIUS := 16.0
 @onready var preferences: Node = get_node("/root/PlayerSettings")
@@ -113,6 +114,8 @@ var rally_flag: Node3D
 var elf_bag_row := HBoxContainer.new()
 var elf_bag_icons: Array[RtsIcon] = []
 var last_impact_id: int = 0
+var last_tower_shot_id := 0
+var tower_effects: Node3D
 var ring: MeshInstance3D
 var route_mesh := ImmediateMesh.new()
 
@@ -382,6 +385,8 @@ func _switch_local_role() -> void:
 		return
 	_cancel_build()
 	active_player = 3 - active_player
+	for effect: Node in tower_effects.get_children():
+		effect.queue_free()
 	selected_squad.clear()
 	selected_engineer = 0
 	trade.close_shop()
@@ -794,6 +799,9 @@ func _make_indicators() -> void:
 	ring = _add_mesh(self, torus, _material(Color("#fce68a"), true))
 	route_view = _add_mesh(self, route_mesh, _material(Color("#7cf0fc"), true))
 	_add_mesh(self, attack_mesh, _material(Color("#ffbd57"), true))
+	tower_effects = Node3D.new()
+	tower_effects.name = "TowerEffects"
+	add_child(tower_effects)
 	rally_flag = SceneDetails.make_rally_flag(self)
 
 
@@ -1386,6 +1394,8 @@ func _make_building_body(cell: Vector2i, building: Dictionary, memory: bool) -> 
 		shape.size.y = SceneDetails.mine_height(level)
 	elif kind == "crystal":
 		shape.size.y = SceneDetails.crystal_height(level)
+	elif definition.has("damage") or kind == "watch":
+		shape.size.y = SceneDetails.tower_height(kind, level)
 	var body := _add_body(shape, mesh, _material(_tower_color(kind) if definition.has("damage") and kind != "tower" else color), definition, shape.size.y * 0.5, kind, level)
 	var turns := int(building.get("turns", simulation.placement_turns(cell, kind, 0)))
 	body.rotation.y = turns * PI * 0.5
@@ -1552,6 +1562,8 @@ func _upgrade_presentation() -> Dictionary:
 	]
 	if not effects.is_empty():
 		view["hint"] += "\n" + ", ".join(effects)
+	if job["building"] == "tower" and int(job["level"]) == 2:
+		view["hint"] += "\nУлучшение закрепляет стрелковую ветку."
 	view["text"] = "Улучшить [%s] · %s" % [hotkey, cost]
 	view["disabled"] = not job["error"].is_empty()
 	if view["disabled"]:
@@ -1612,16 +1624,11 @@ func _refresh_attacks(alpha: float = 0.0) -> void:
 		var recoil := 0.0
 		if target is Vector2:
 			target = _world(target)
-			recoil = 1.0 - smoothstep(0.0, 5.0, phase - float(building["last_shot"]))
+			recoil = 1.0 - smoothstep(0.0, 7.0, phase - float(building["last_shot"]))
 		SceneDetails.animate_tower(body, target, phase, recoil)
+	_refresh_tower_shots(phase)
 	attack_mesh.clear_surfaces()
 	var segments := PackedVector3Array()
-	for anchor: Vector2i in simulation.firing_towers:
-		var body: StaticBody3D = building_bodies.get(anchor)
-		var target: Variant = simulation.buildings[anchor].get("shot_target")
-		if body != null and body.visible and target is Vector2:
-			segments.append(body.position + Vector3.UP * tower_mesh.size.y)
-			segments.append(_world(target) + Vector3.UP * 0.7)
 	var hunter: StaticBody3D = bodies.get(2)
 	var hit := simulation.hunter_hit
 	if hunter != null and hunter.visible and not hit.is_empty():
@@ -1641,6 +1648,47 @@ func _refresh_attacks(alpha: float = 0.0) -> void:
 	for point: Vector3 in segments:
 		attack_mesh.surface_add_vertex(point)
 	attack_mesh.surface_end()
+
+
+func _refresh_tower_shots(phase: float) -> void:
+	for shot: Dictionary in simulation.tower_shots:
+		var id: int = shot["id"]
+		if id <= last_tower_shot_id:
+			continue
+		last_tower_shot_id = id
+		var age := (phase - float(shot["tick"])) / simulation.ticks_per_second
+		if _hunter_blind() or age > 0.45:
+			continue
+		var wolf: int = shot["wolf"]
+		var victim: StaticBody3D = bodies.get(2) if wolf == 0 else worker_bodies.get(wolf)
+		var height := 1.25 if wolf == 0 else 0.56
+		var finish := _world(shot["point"]) + Vector3.UP * height
+		var source: StaticBody3D = building_bodies.get(shot["cell"])
+		if active_player != 2 and not shot["elves"]:
+			continue
+		if source == null or not source.visible or source.get_meta("kind") != shot["kind"]:
+			_show_tower_impact(finish, shot["kind"], id)
+			continue
+		var muzzle := SceneDetails.tower_muzzle(source)
+		var projectile := TowerProjectile.new()
+		tower_effects.add_child(projectile)
+		if active_player == 2:
+			projectile.can_see = _hunter_can_see_projectile
+		projectile.arrived.connect(_show_tower_impact.bind(shot["kind"], id), CONNECT_ONE_SHOT)
+		projectile.launch(shot["kind"], muzzle, finish, victim, height, age)
+
+
+func _hunter_can_see_projectile(point: Vector3) -> bool:
+	return simulation.hunter_can_see(Vector2(point.x, point.z))
+
+
+func _show_tower_impact(point: Vector3, kind: String, seed_value: int) -> void:
+	if _hunter_blind():
+		return
+	var impact := HunterImpact.new()
+	tower_effects.add_child(impact)
+	impact.position = point
+	impact.burst(kind, seed_value)
 
 
 func _refresh_building_bodies() -> void:
@@ -2306,7 +2354,7 @@ func _refresh_hunter_impacts() -> void:
 			continue
 		last_impact_id = id
 		var kind: String = event.get("impact", "")
-		if kind.is_empty() or not event[viewer] or _hunter_blind():
+		if kind != "melee" or not event[viewer] or _hunter_blind():
 			continue
 		if hunter != null and not hunter.visible:
 			continue
