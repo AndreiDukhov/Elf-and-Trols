@@ -14,6 +14,8 @@ var champion_abilities: Dictionary = {}
 var champion_grid: GridContainer
 @onready var bindings: Node = get_node("/root/PlayerSettings")
 var actions: Dictionary = {}
+var combat_grid: GridContainer
+var combat_cells: Dictionary = {}
 var hunter_grid: GridContainer
 var elf_grid: GridContainer
 var building_panel: VBoxContainer
@@ -31,8 +33,25 @@ func configure(simulation: MatchState, stat_row: HBoxContainer) -> void:
 	add_child(box)
 	heading = _label("Способности", 13, Color("#deccb2"))
 	box.add_child(heading)
+	preload("res://view/stone_skin.gd").title(heading)
+	combat_grid = _action_grid(box)
+	combat_grid.columns = 5
+	for entry: Array in [
+		["move_order", "Идти", "Укажи точку перемещения."],
+		["stop_order", "Стоп", "Остановиться и сбросить очередь приказов."],
+		["attack_move", "Атака по пути", "Укажи точку. Бойцы вступят в бой с видимыми врагами и продолжат маршрут."],
+		["hero_skills", "Книга навыков", "Изучить или усилить способность."],
+		["hero_stats", "Характеристики", "Распределить очки или купить улучшение за золото."],
+	]:
+		var key: String = entry[0]
+		var mark: String = {"hero_skills": "rune", "hero_stats": "upgrade"}.get(key, key)
+		var cell := _icon_cell(combat_grid, mark, "", 42)
+		cell["button"].pressed.connect(action_requested.emit.bind(key))
+		cell["title"] = entry[1]
+		cell["hint"] = entry[2]
+		combat_cells[key] = cell
 	hunter_grid = _action_grid(box)
-	hunter_grid.columns = 5
+	hunter_grid.columns = 4
 	elf_grid = _action_grid(box)
 	champion_grid = _action_grid(box)
 	building_panel = VBoxContainer.new()
@@ -46,6 +65,7 @@ func configure(simulation: MatchState, stat_row: HBoxContainer) -> void:
 	_building_action("infantry_menu", "Нанять воинов")
 	_building_action("champion_menu", "Призвать героя")
 	_building_action("wolf_menu", "Нанять волков")
+	_building_action("summon_goblins", "Призвать гоблинов")
 	_building_action("clear_building_queue", "Очистить очередь")
 	building_actions["clear_building_queue"].hide()
 	_building_action("woodcutter_menu", "Нанять лесорубов")
@@ -121,18 +141,31 @@ func _icon_cell(parent: GridContainer, mark: String, shortcut: String, height: i
 	return {"button": button, "icon": icon, "badge": badge, "hotkey": hotkey}
 
 
-func refresh(player_id: int, selected_id: int, enabled: bool, building_cell: Vector2i, squad_only: bool = false) -> void:
+func refresh(player_id: int, selected_id: int, enabled: bool, building_cell: Vector2i, squad_only: bool = false, combat_selection: bool = false, aimed: String = "") -> void:
 	visible = enabled
 	var building: Dictionary = state.buildings.get(building_cell, {})
 	var troll := player_id == 2
 	var show_building: bool = not building.is_empty() and (not troll or building.get("kind") == "hunter_camp")
 	var hero_controls := state.warband.champions.has(player_id)
 	heading.text = state.content["buildings"][building["kind"]]["name"] if show_building else ("Способности" if troll or hero_controls else "Приказы и способности")
-	hunter_grid.visible = troll and not show_building and not squad_only
+	combat_grid.visible = combat_selection
+	for key: String in combat_cells:
+		var cell: Dictionary = combat_cells[key]
+		var shortcut: String = bindings.binding_label({"hero_skills": "menu_top", "hero_stats": "menu_secondary"}.get(key, key))
+		cell["button"].visible = selected_id == 2 or key not in ["hero_skills", "hero_stats"]
+		if key == "hero_skills" or key == "hero_stats":
+			var points := state.hero.ability_points if key == "hero_skills" else state.hero.stat_points
+			cell["badge"].text = str(points) if points > 0 else ""
+		cell["hotkey"].text = shortcut
+		cell["button"].tooltip_text = "%s  [%s]\n%s" % [cell["title"], shortcut, cell["hint"]]
+		cell["button"].modulate = Color("#ffc989") if key == aimed else Color.WHITE
+	hunter_grid.visible = troll and selected_id == player_id and not show_building and not squad_only
 	elf_grid.visible = not troll and not hero_controls and not show_building and not squad_only
 	champion_grid.visible = hero_controls and not show_building and not squad_only
-	if squad_only:
-		heading.text = "Отряд · %s — приказ" % bindings.binding_label("order")
+	if combat_selection:
+		heading.text = "Приказы отряда" if squad_only else "Приказы тролля"
+	elif squad_only:
+		heading.text = "Отряд"
 	for key: String in actions:
 		var shortcut: String = {"build": "menu_top", "remove": "demolish"}.get(key, key)
 		var hotkey: Label = actions[key]["hotkey"]
@@ -204,6 +237,16 @@ func _refresh_building_actions(player_id: int, building: Dictionary, cell: Vecto
 	building_actions["infantry_menu"].visible = own and kind == "barracks"
 	building_actions["champion_menu"].visible = own and kind == "barracks" and int(building["level"]) >= 3
 	building_actions["wolf_menu"].visible = own and kind == "hunter_camp"
+	var summon: Button = building_actions["summon_goblins"]
+	var rules: Dictionary = state.content["military"]["goblins"]
+	summon.visible = own and kind == "hunter_camp" and int(building["level"]) >= int(rules["unlock_level"])
+	if summon.visible:
+		var remaining := state.goblin_wave_remaining()
+		var reason := state.goblin_wave_error()
+		summon.disabled = not reason.is_empty()
+		summon.text = "Призвать гоблинов" if remaining == 0 else "Гоблины через %d с" % ceili(float(remaining) / state.ticks_per_second)
+		var hint := "Гоблины одним отрядом идут к флажку на холме и атакуют сами. Перезарядка · %d с." % int(rules["cooldown"])
+		summon.tooltip_text = hint if reason.is_empty() else hint + "\n" + reason
 	var clear: Button = building_actions["clear_building_queue"]
 	clear.visible = own and (state.upgrades.has(cell) or state.building_orders.has(cell))
 	if clear.visible:

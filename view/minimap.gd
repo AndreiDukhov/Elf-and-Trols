@@ -15,7 +15,7 @@ var elf_colors: Dictionary
 var camera: RtsCamera
 var player: int = 1
 var dragging: bool = false
-var place_ping: Callable
+var confirm_point: Callable
 var hunter_fog: ImageTexture
 @onready var bindings: Node = get_node("/root/PlayerSettings")
 
@@ -95,7 +95,7 @@ func _draw() -> void:
 		var fighter: RefCounted = member["unit"]
 		var troll_team: bool = member["owner"] == 2
 		if (player == 2 and (troll_team or simulation.hunter_can_see(fighter.position))) or (player != 2 and (not troll_team or simulation.elf_can_see(fighter.position))):
-			draw_circle(_pixel(fighter.position), 1.8, TROLL if troll_team else PlayerColors.color(elf_colors.get(member["owner"], "")))
+			draw_circle(_pixel(fighter.position), 2.4 if member["kind"] == "goblin_wave" else 1.8, TROLL if troll_team else PlayerColors.color(elf_colors.get(member["owner"], "")))
 	for id: int in simulation.units:
 		var unit: RefCounted = simulation.units[id]
 		if unit.health <= 0.0:
@@ -184,7 +184,7 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and bindings.binding_matches("select", event):
 		dragging = event.pressed
-		if dragging and place_ping.is_valid() and place_ping.call(_world_point(event.position)):
+		if dragging and confirm_point.is_valid() and confirm_point.call(_world_point(event.position)):
 			dragging = false
 		if dragging:
 			_recenter(event.position)

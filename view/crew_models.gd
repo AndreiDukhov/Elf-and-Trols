@@ -9,19 +9,22 @@ const BRASS := Color("#bf9156")
 const WOOD := Color("#78583e")
 
 const ENGINEERS := ["Joiner", "Artificer", "RepairMech"]
-const INFANTRY := ["Militia", "Swordsman", "SiegeKnight"]
+const INFANTRY := ["Militia", "Swordsman", "SiegeKnight", "CitadelGuardian"]
 const PROFILES := {
 	"Joiner": {"height": 1.09, "radius": 0.30, "hip": 0.43, "stance": 0.125, "knee": 0.20, "shoulder": Vector2(0.20, 0.29), "elbow": 0.175, "weight": 0.78},
 	"Artificer": {"height": 1.32, "radius": 0.28, "hip": 0.56, "stance": 0.103, "knee": 0.25, "shoulder": Vector2(0.16, 0.35), "elbow": 0.215, "weight": 0.80},
 	"RepairMech": {"height": 1.47, "radius": 0.43, "hip": 0.56, "stance": 0.26, "knee": 0.245, "shoulder": Vector2(0.35, 0.35), "elbow": 0.27, "weight": 1.24},
 	"Militia": {"height": 1.27, "radius": 0.26, "hip": 0.55, "stance": 0.10, "knee": 0.235, "shoulder": Vector2(0.155, 0.34), "elbow": 0.20, "weight": 0.70},
 	"Swordsman": {"height": 1.36, "radius": 0.31, "hip": 0.56, "stance": 0.125, "knee": 0.245, "shoulder": Vector2(0.21, 0.37), "elbow": 0.19, "weight": 0.92},
-	"SiegeKnight": {"height": 1.80, "radius": 0.43, "hip": 0.72, "stance": 0.21, "knee": 0.32, "shoulder": Vector2(0.34, 0.46), "elbow": 0.275, "weight": 1.48}
+	"SiegeKnight": {"height": 1.80, "radius": 0.43, "hip": 0.72, "stance": 0.21, "knee": 0.32, "shoulder": Vector2(0.34, 0.46), "elbow": 0.275, "weight": 1.48},
+	"CitadelGuardian": {"height": 2.19, "radius": 0.47, "hip": 0.89, "stance": 0.24, "knee": 0.38, "shoulder": Vector2(0.38, 0.52), "elbow": 0.300, "weight": 1.68},
+	"Goblin": {"height": 0.79, "radius": 0.24, "hip": 0.34, "stance": 0.09, "knee": 0.155, "shoulder": Vector2(0.145, 0.23), "elbow": 0.14, "weight": 0.6}
 }
 
 
 static func make(parent: Node3D, engineer: bool, tier: int, team: Color) -> Node3D:
-	var model: String = (ENGINEERS if engineer else INFANTRY)[clampi(tier - 1, 0, 2)]
+	var roster := ENGINEERS if engineer else INFANTRY
+	var model: String = roster[clampi(tier - 1, 0, roster.size() - 1)]
 	var profile: Dictionary = PROFILES[model]
 	var rig := _jointed_model(parent, model, profile)
 	match model:
@@ -35,9 +38,43 @@ static func make(parent: Node3D, engineer: bool, tier: int, team: Color) -> Node
 			_militia(rig, team, profile)
 		"Swordsman":
 			_swordsman(rig, team, profile)
-		"SiegeKnight":
-			_siege_knight(rig, team, profile)
+		"SiegeKnight", "CitadelGuardian":
+			_siege_knight(rig, team, profile, model == "CitadelGuardian")
 	return rig
+
+
+static func make_raid(parent: Node3D, amount: int, tier: int) -> Node3D:
+	var troop := _mount(parent, Vector3.ZERO, "GoblinRaid")
+	troop.set_meta("pick_radius", 0.52)
+	troop.set_meta("model_height", 1.15)
+	for index: int in range(amount):
+		var rig := _jointed_model(troop, "Goblin%d" % index, PROFILES["Goblin"])
+		var angle := index * TAU / amount
+		rig.position = Vector3(sin(angle), 0.0, -cos(angle)) * 0.34
+		var torso: Node3D = rig.get_meta("torso")
+		var vest := Color("#6b4935") if tier == 5 else Color("#5d3537")
+		_human_limbs(rig, PROFILES["Goblin"], LEATHER, DARK_IRON, 0.084)
+		Details._frustum(torso, Vector3(0, 0.115, 0), 0.105, 0.132, 0.29, vest, 6).scale.z = 0.75
+		var skin := Color("#9ba869")
+		var head := _mount(torso, Vector3(0, 0.327, -0.044), "GoblinHead")
+		Details._ellipsoid(head, Vector3.ZERO, Vector3(0.202, 0.162, 0.172), skin)
+		Details._frustum(head, Vector3(0, 0.067, 0.012), 0.029, 0.110, 0.118, DARK_IRON if tier == 6 else WOOD, 6)
+		for side: int in [-1, 1]:
+			var ear := Details._frustum(head, Vector3(side * 0.124, 0.016, 0), 0.005, 0.037, 0.131, skin, 4)
+			ear.rotation.z = -side * 1.02
+			Details._box(head, Vector3(side * 0.046, -0.014, -0.076), Vector3(0.028, 0.019, 0.023), Color("#e8bf68"))
+		var weapon := _hand(rig, PROFILES["Goblin"], 1, "RaidBlade")
+		_blade(weapon, 0.27, 0.068, BRASS if tier == 6 else STEEL)
+	return troop
+
+
+static func animate_raid(troop: Node3D, motion: Vector2, facing: Vector2, tick: float, swing: int) -> void:
+	for index: int in range(troop.get_child_count()):
+		var goblin := troop.get_child(index) as Node3D
+		Details.animate_unit(goblin, motion, facing, tick + index * 0.58)
+		var age := tick - swing - index * 0.54
+		if age >= 0.0 and age < 8.0:
+			Details.animate_swing(goblin, facing, clampf((age + 1.5) / 8.0, 0.0, 1.0), 0.30)
 
 
 static func _jointed_model(parent: Node3D, model: String, profile: Dictionary) -> Node3D:
@@ -211,10 +248,11 @@ static func _repair_mech(rig: Node3D, team: Color, profile: Dictionary) -> void:
 		Details._beam(claw, knuckle, Vector3(side * 0.105, 0, -0.253), 0.064, STEEL)
 
 
-static func _siege_knight(rig: Node3D, team: Color, profile: Dictionary) -> void:
+static func _siege_knight(rig: Node3D, team: Color, profile: Dictionary, guardian: bool) -> void:
 	var torso: Node3D = rig.get_meta("torso")
 	var frame := _mount(torso, Vector3.ZERO, "MechFrame")
-	_mech_legs(rig, profile, STEEL, false)
+	var trim := BRASS.lightened(0.27) if guardian else STEEL
+	_mech_legs(rig, profile, trim, false)
 	var armor := _mount(frame, Vector3(0, 0.30, -0.020), "KnightArmor")
 	Details._frustum(armor, Vector3.ZERO, 0.34, 0.21, 0.47, DARK_IRON, 6).scale.z = 0.72
 	_panel(armor, Vector3(0, 0.032, -0.184), 0.59, 0.53, [Vector2(-0.44, 0.48), Vector2(0, 0.29), Vector2(0.44, 0.48),
@@ -239,10 +277,19 @@ static func _siege_knight(rig: Node3D, team: Color, profile: Dictionary) -> void
 		shoulder.rotation.z = -side * 0.46
 		Details._box(elbows[index], Vector3(side * 0.033, -0.128, -0.020), Vector3(0.198, 0.232, 0.225), DARK_IRON)
 	var cleaver := _hand(rig, profile, 1, "Greatblade")
-	_blade(cleaver, 0.73, 0.186, STEEL.lightened(0.16))
+	if guardian:
+		var grip_end := Vector3(0, 0.064, -0.65)
+		_mallet_handle(cleaver, grip_end)
+		Details._frustum(cleaver, grip_end, 0.16, 0.16, 0.36, trim, 6).rotation.z = PI * 0.5
+		Details._frustum(cleaver, grip_end, 0.171, 0.171, 0.082, Color("#6aadb5"), 6).rotation.z = PI * 0.5
+		Details._frustum(helm, Vector3.UP * 0.217, 0.014, 0.076, 0.165, trim, 5)
+		for side: int in [-1, 1]:
+			Details._beam(armor, Vector3(side * 0.23, -0.07, 0.05), Vector3(side * 0.41, 0.44, 0.17), 0.09, trim)
+	else:
+		_blade(cleaver, 0.73, 0.186, STEEL.lightened(0.16))
 	var shield := _hand(rig, profile, 0, "TowerShield")
 	shield.position += Vector3(-0.085, 0.117, -0.15)
-	_shield(shield, 0.44, 0.68, team, true)
+	_shield(shield, 0.53 if guardian else 0.44, 0.81 if guardian else 0.68, team, true)
 
 
 static func _human_limbs(rig: Node3D, profile: Dictionary, sleeves: Color, pants: Color, width: float) -> void:

@@ -39,7 +39,7 @@ func configure(presets: Dictionary) -> void:
 	role_row.add_theme_constant_override("separation", 8)
 	content.add_child(role_row)
 	for role: String in ["elf", "troll"]:
-		var button := _choice(role_row, _roles, role, "Эльф" if role == "elf" else "Тролль")
+		var button := _choice(role_row, _roles, role, "Человек" if role == "elf" else "Тролль")
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.custom_minimum_size.y = 48
 		var portrait := RtsIcon.new()
@@ -51,7 +51,7 @@ func configure(presets: Dictionary) -> void:
 
 	var color_row := HBoxContainer.new()
 	content.add_child(color_row)
-	_label(color_row, "Цвет эльфа", 16).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_label(color_row, "Цвет строителя", 16).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_color_options = OptionButton.new()
 	_color_options.custom_minimum_size.x = 205
 	_color_options.add_item("Автоматически")

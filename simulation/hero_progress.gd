@@ -12,6 +12,7 @@ var rules: Dictionary
 
 func _init(config: Dictionary) -> void:
 	rules = config
+	skills[config["starting_skill"]] = 1
 
 
 func next_xp() -> float:

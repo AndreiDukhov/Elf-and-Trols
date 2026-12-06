@@ -19,8 +19,8 @@ static func make_unit(parent: Node3D, height: float, team: Color, hunter: bool, 
 	torso.position.y = 0.43
 	rig.add_child(torso)
 	var width := 0.61 if hunter else 0.37
-	var skin := Color("#a79866") if hunter else Color("#d8b293")
-	var leather := Color("#564138") if hunter else Color("#3b514c")
+	var skin := Color("#91a06a") if hunter else Color("#d8b293")
+	var leather := Color("#564138") if hunter else Color("#66503e")
 	var cloth := team.darkened(0.34)
 	var look := ElfAppearance.normalize(appearance) if not hunter and not appearance.is_empty() else {}
 	if not look.is_empty():
@@ -66,6 +66,7 @@ static func make_unit(parent: Node3D, height: float, team: Color, hunter: bool, 
 	torso.add_child(head)
 	_ellipsoid(head, Vector3.ZERO, Vector3(width * 0.59, 0.258, width * 0.62), skin)
 	if hunter:
+		_troll_features(head, torso, skin)
 		_ellipsoid(head, Vector3(0, -0.071, -0.081), Vector3(0.278, 0.12, 0.204), skin.darkened(0.11))
 		_ellipsoid(head, Vector3(0, 0.084, 0.026), Vector3(0.31, 0.15, 0.311), leather.darkened(0.25))
 		_box(head, Vector3(0, -0.022, -0.18), Vector3(0.072, 0.075, 0.07), skin.lightened(0.13))
@@ -78,8 +79,8 @@ static func make_unit(parent: Node3D, height: float, team: Color, hunter: bool, 
 			_ellipsoid(head, Vector3(0, 0.061, 0.037), Vector3(width * 0.84, 0.23, 0.28), team.darkened(0.40))
 			_frustum(head, Vector3(0, 0.143, 0.072), 0.018, 0.107, 0.11, cloth).rotation.x = 0.57
 		for side: float in [-1.0, 1.0]:
-			var ear := _ellipsoid(head, Vector3(side * 0.109, 0.018, -0.025), Vector3(0.14, 0.056, 0.053), skin)
-			ear.rotation.z = side * 0.53
+			_ellipsoid(head, Vector3(side * 0.102, -0.012, -0.008), Vector3(0.041, 0.066, 0.043), skin)
+			_ellipsoid(head, Vector3(side * 0.120, -0.008, -0.010), Vector3(0.009, 0.039, 0.022), skin.darkened(0.15))
 			if look.is_empty():
 				_box(head, Vector3(side * 0.051, 0.014, -0.105), Vector3(0.026, 0.019, 0.021), METAL)
 		if look.is_empty():
@@ -87,12 +88,30 @@ static func make_unit(parent: Node3D, height: float, team: Color, hunter: bool, 
 			cape.scale = Vector3(1.3, 1, 0.24)
 			cape.rotation.x = -0.13
 		else:
-			_dress_elf(torso, head, width, skin, team, look)
+			_dress_human(torso, head, width, skin, team, look)
 			rig.set_meta("appearance", look)
 		_frustum(elbows[1], Vector3(0, -0.14, -0.135), 0.015, 0.017, 0.27, TIMBER).rotation.x = PI * 0.5
 		_box(elbows[1], Vector3(0, -0.143, -0.238), Vector3(0.111, 0.108, 0.063), TRIM)
 	bind_unit_pose(rig, torso, legs, knees, arms, elbows, 1.0 if hunter else 0.72)
 	return rig
+
+
+static func _troll_features(head: Node3D, torso: Node3D, skin: Color) -> void:
+	var mane := Color("#6a352d")
+	for i: int in range(5):
+		var crest := _frustum(head, Vector3(0, 0.145 - i * 0.009, -0.055 + i * 0.051), 0.004, 0.050, 0.15 - i * 0.010, mane.lightened(i * 0.035), 5)
+		crest.rotation.x = 0.48 + i * 0.08
+	for side: int in [-1, 1]:
+		var ear := _frustum(head, Vector3(side * 0.170, 0.040, 0.004), 0.004, 0.047, 0.133, skin.darkened(0.07), 5)
+		ear.rotation.z = -side * 1.03
+		var brow := _ellipsoid(head, Vector3(side * 0.071, 0.061, -0.149), Vector3(0.119, 0.043, 0.055), skin.darkened(0.16))
+		brow.rotation.z = side * 0.26
+		_ellipsoid(head, Vector3(side * 0.111, -0.010, -0.132), Vector3(0.088, 0.073, 0.076), skin)
+		for i: int in range(2):
+			var paint := _box(head, Vector3(side * (0.117 - i * 0.026), -0.010 + i * 0.005, -0.164), Vector3(0.012, 0.057, 0.010), Color("#944a38"))
+			paint.rotation.z = -side * 0.41
+		var tooth := _frustum(torso, Vector3(side * 0.110, 0.264, -0.150), 0.023, 0.002, 0.072, Color("#dac39a"), 6)
+		tooth.rotation.z = side * 0.29
 
 
 static func bind_unit_pose(rig: Node3D, torso: Node3D, legs: Array[Node3D], knees: Array[Node3D],
@@ -109,7 +128,7 @@ static func bind_unit_pose(rig: Node3D, torso: Node3D, legs: Array[Node3D], knee
 	rig.set_meta("weight", weight)
 
 
-static func _dress_elf(torso: Node3D, head: Node3D, width: float, skin: Color, team: Color, look: Dictionary) -> void:
+static func _dress_human(torso: Node3D, head: Node3D, width: float, skin: Color, team: Color, look: Dictionary) -> void:
 	var hair := ElfAppearance.color("hair_color", look["hair_color"])
 	var eyes := ElfAppearance.color("eyes", look["eyes"])
 	var cloth := ElfAppearance.color("cloth", look["cloth"])
@@ -161,13 +180,31 @@ static func _dress_elf(torso: Node3D, head: Node3D, width: float, skin: Color, t
 		cape.scale = Vector3(1.0, 1.0, 0.27)
 		cape.rotation.x = -0.20
 		_box(torso, Vector3(0, 0.241, 0.119), Vector3(0.31, 0.045, 0.09), cape_color.lightened(0.15))
+	# Riveted leather tool pouch and a loop of rolled plans stay with the builder.
+	var satchel := _box(torso, Vector3(0.166, -0.044, -0.050), Vector3(0.088, 0.125, 0.117), Color("#815039"))
+	satchel.rotation.z = 0.10
+	_box(satchel, Vector3(0.002, 0.022, -0.061), Vector3(0.088, 0.059, 0.012), Color("#a77448"))
+	_box(satchel, Vector3(0.003, 0.010, -0.070), Vector3(0.022, 0.026, 0.008), COPPER)
+	var plans := _frustum(torso, Vector3(-0.174, -0.027, 0.054), 0.032, 0.032, 0.19, Color("#dbc39a"), 10)
+	plans.rotation.x = 0.29
+	_frustum(plans, Vector3.ZERO, 0.034, 0.034, 0.034, Color("#825335"))
+	for side: int in [-1, 1]:
+		var collar := _box(torso, Vector3(side * 0.047, 0.286, -0.083), Vector3(0.095, 0.046, 0.033), cloth.lightened(0.34))
+		collar.rotation.z = side * 0.47
 	# Keep the lobby color readable even with a custom cape.
 	_ellipsoid(torso, Vector3(-0.141, 0.24, -0.131), Vector3(0.082, 0.087, 0.045), team)
 	_ellipsoid(torso, Vector3(-0.141, 0.24, -0.156), Vector3(0.034, 0.038, 0.014), COPPER)
 
 
-static func update_troll_equipment(rig: Node3D, damage: float, armor: float) -> void:
+static func update_troll_equipment(rig: Node3D, damage: float, armor: float, inventory: Array[String] = []) -> void:
 	var weapon_tier := clampi(floori(damage / 25.0), 0, 6)
+	# Highest priority equipped weapon determines the silhouette even after rearranging the bag.
+	if inventory.has("caldera_maul"):
+		weapon_tier = 7
+	elif inventory.has("crimson_reaper"):
+		weapon_tier = 8
+	elif inventory.has("thunder_grips"):
+		weapon_tier = 9
 	var armor_tier := clampi(floori(armor / 25.0), 0, 3)
 	if int(rig.get_meta("weapon_tier", -1)) != weapon_tier:
 		var elbows: Array = rig.get_meta("elbows")
@@ -179,6 +216,36 @@ static func update_troll_equipment(rig: Node3D, damage: float, armor: float) -> 
 		if weapon_tier > 0:
 			_make_troll_weapon(hand, weapon_tier)
 		rig.set_meta("weapon_tier", weapon_tier)
+	var shield_on := inventory.has("last_citadel")
+	var greaves_on := inventory.has("seven_winds")
+	var ornaments := int(shield_on) + 2 * int(greaves_on) + 4 * int(weapon_tier == 9)
+	if int(rig.get_meta("relic_set", 0)) != ornaments:
+		for piece: Node3D in rig.get_meta("relic_parts", []):
+			piece.get_parent().remove_child(piece)
+			piece.queue_free()
+		var pieces: Array[Node3D] = []
+		var offhand: Node3D = rig.get_meta("elbows")[0]
+		if shield_on:
+			var shield := _gear_plate(offhand, PackedVector2Array([Vector2(-0.15, -0.22), Vector2(0, -0.27),
+				Vector2(0.15, -0.22), Vector2(0.132, 0.075), Vector2(0, 0.21), Vector2(-0.132, 0.075)]), 0.049, Color("#abc0d1"))
+			shield.position = Vector3(-0.095, -0.054, -0.028)
+			shield.rotation = Vector3(1.48, -0.93, 0.12)
+			_crystal(shield, Vector3(0, 0.035, -0.04), 0.045, 0.085, Color("#6aaff1"))
+			pieces.append(shield)
+		if greaves_on:
+			for i: int in range(2):
+				var knee: Node3D = rig.get_meta("knees")[i]
+				var side := -1.0 if i == 0 else 1.0
+				var cuff := _frustum(knee, Vector3(0, -0.076, 0), 0.106, 0.092, 0.127, COPPER, 8)
+				for j: int in range(3):
+					var wing := _ellipsoid(cuff, Vector3(side * 0.096, 0.024 + j * 0.018, 0.034 + j * 0.039), Vector3(0.031, 0.125, 0.047), Color("#e6d9ac"))
+					wing.rotation.x = 0.44 + j * 0.23
+				pieces.append(cuff)
+		if weapon_tier == 9:
+			_make_troll_weapon(offhand, 9)
+			pieces.append(offhand.get_node("TrollWeapon"))
+		rig.set_meta("relic_parts", pieces)
+		rig.set_meta("relic_set", ornaments)
 	if int(rig.get_meta("armor_tier", -1)) != armor_tier:
 		for piece: Node3D in rig.get_meta("armor_parts", []):
 			piece.get_parent().remove_child(piece)
@@ -195,6 +262,26 @@ static func _make_troll_weapon(hand: Node3D, tier: int) -> void:
 	var wood := Color("#895f3e")
 	var steel := Color("#a7c0c8")
 	match tier:
+		7:
+			_frustum(weapon, Vector3(0, 0, -0.32), 0.038, 0.047, 0.90, wood, 9).rotation.x = PI * 0.5
+			var block := _frustum(weapon, Vector3(0, 0, -0.72), 0.205, 0.205, 0.56, Color("#433839"), 8)
+			block.rotation.z = PI * 0.5
+			for x: float in [-0.245, -0.10, 0.12, 0.245]:
+				var band := _frustum(block, Vector3(0, x, 0), 0.209, 0.209, 0.018, Color("#ff963e"), 8)
+				_charged_tower_part(band, 1.35)
+		8:
+			_frustum(weapon, Vector3(0, 0, -0.012), 0.035, 0.033, 0.30, wood, 8).rotation.x = PI * 0.5
+			_box(weapon, Vector3(0, 0, -0.16), Vector3(0.25, 0.054, 0.056), COPPER)
+			var blade := PackedVector2Array([Vector2(-0.08, -0.16), Vector2(0.07, -0.16), Vector2(0.12, -0.52),
+				Vector2(0.27, -0.92), Vector2(0.03, -0.76), Vector2(-0.07, -0.50)])
+			_gear_plate(weapon, blade, 0.046, Color("#d44e69"))
+			_ellipsoid(weapon, Vector3(0, 0.031, -0.175), Vector3(0.071, 0.043, 0.092), Color("#ff875a"))
+		9:
+			_ellipsoid(weapon, Vector3(0, 0.015, -0.032), Vector3(0.251, 0.196, 0.251), METAL)
+			for i: int in range(3):
+				var talon := _frustum(weapon, Vector3((i - 1) * 0.064, 0.01, -0.157), 0.003, 0.025, 0.19, Color("#94d8ff"), 5)
+				talon.rotation.x = -1.02
+				_charged_tower_part(talon, 1.2)
 		1:
 			var log_mesh := _frustum(weapon, Vector3(0, 0, -0.22), 0.098, 0.108, 0.52, wood, 9)
 			log_mesh.rotation.x = -PI * 0.5
@@ -370,7 +457,7 @@ static func animate_unit(rig: Node3D, movement: Vector2, work_direction: Vector2
 		torso.rotation.x = lerpf(0.23, -0.16, swing)
 
 
-static func arm_elf(rig: Node3D, heavy: bool) -> void:
+static func arm_champion(rig: Node3D, heavy: bool) -> void:
 	var torso: Node3D = rig.get_meta("torso")
 	var arms: Array = rig.get_meta("elbows")
 	var hand: Node3D = arms[1]
@@ -415,6 +502,13 @@ static func make_wolf(parent: Node3D) -> Node3D:
 		var ear := _frustum(rig, Vector3(side * 0.105, 0.87, -0.47), 0.005, 0.078, 0.22, fur.darkened(0.25), 4)
 		ear.rotation.z = -side * 0.22
 		_box(rig, Vector3(side * 0.12, 0.72, -0.704), Vector3(0.059, 0.041, 0.032), Color("#f2bd70"))
+		_ellipsoid(rig, Vector3(side * 0.095, 0.625, -0.795), Vector3(0.075, 0.072, 0.147), fur.lightened(0.28))
+		_frustum(rig, Vector3(side * 0.081, 0.547, -0.816), 0.018, 0.002, 0.072, Color("#d6cfba"), 5)
+		for i: int in range(3):
+			var tuft := _frustum(rig, Vector3(side * (0.177 + 0.021 * i), 0.627 - i * 0.05, -0.414 + i * 0.103), 0.101, 0.005, 0.189, fur.lightened(0.20 - i * 0.059), 5)
+			tuft.rotation.x = -0.48
+			tuft.rotation.z = side * 0.25
+	_ellipsoid(rig, Vector3(0, 0.638, -0.930), Vector3(0.155, 0.091, 0.082), Color("#2c2b2c"))
 	var tail := _ellipsoid(rig, Vector3(0, 0.36, 0.59), Vector3(0.16, 0.21, 0.56), fur.darkened(0.21))
 	tail.rotation.x = 0.62
 	var legs: Array[Node3D] = []

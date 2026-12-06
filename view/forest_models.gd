@@ -11,6 +11,21 @@ static func add_tree(parent: Node3D, biome: String, cell: Vector2i) -> void:
 	instance.scale = Vector3.ONE * (0.8 + posmod(cell.x * 17 + cell.y * 41, 23) * 0.018)
 	instance.material_override = _material
 	parent.add_child(instance)
+	parent.set_meta("tree_mesh", instance)
+
+
+static func crown_covers(tree: MeshInstance3D, eye: Vector3, subject: Vector3) -> bool:
+	var bounds := tree.get_aabb()
+	var center := bounds.get_center() + Vector3.UP * bounds.size.y * 0.13
+	var radius := bounds.size * Vector3(0.52, 0.39, 0.52)
+	var start := (tree.to_local(eye) - center) / radius
+	var finish := (tree.to_local(subject) - center) / radius
+	var ray := finish - start
+	var squared := ray.length_squared()
+	if squared < 0.00001:
+		return false
+	var nearest := start + ray * clampf(-start.dot(ray) / squared, 0.0, 1.0)
+	return nearest.length_squared() < 1.0
 
 
 static func add_grove(parent: Node3D, transforms: Array, biome: String, variant: int) -> void:

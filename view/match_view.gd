@@ -30,10 +30,13 @@ var settings: SettingsPanel
 var building_queue := BuildingQueue.new()
 
 @onready var camera: RtsCamera = $Camera3D
-@onready var edge_toggle: CheckButton = $HUD/EdgeScroll
+@onready var menu_button: Button = $HUD/MenuButton
+@onready var match_menu: ColorRect = $HUD/MatchMenu
+@onready var menu_content: VBoxContainer = $HUD/MatchMenu/Center/Card/Content
 @onready var info: Label = $HUD/Selection/Row/Details/Info
 @onready var selection_stats: Label = $HUD/Selection/Row/Details/Stats
 @onready var portrait: RtsIcon = $HUD/Selection/Row/Portrait
+@onready var vitals: HBoxContainer = $HUD/Selection/Row/Details/Vitals
 @onready var health_row: HBoxContainer = $HUD/Selection/Row/Details/Health
 @onready var health_bar: ProgressBar = $HUD/Selection/Row/Details/Health/Bar
 @onready var health_value: Label = $HUD/Selection/Row/Details/Health/Value
@@ -51,7 +54,7 @@ var building_queue := BuildingQueue.new()
 var elf_colors: Dictionary = {}
 var elf_looks: Dictionary = {}
 var footprints: Footprints
-@export_enum("Эльф:1", "Тролль:2") var starting_player: int = 1
+@export_enum("Человек:1", "Тролль:2") var starting_player: int = 1
 
 var terrain_view: TerrainView
 var construction_markers: Dictionary = {}
@@ -72,6 +75,9 @@ var active_player: int = 1
 var selected_player: int = 1
 var building_bodies: Dictionary = {}
 var worker_bodies: Dictionary = {}
+var fading_trees: Dictionary = {}
+var covered_trees: Dictionary = {}
+var tree_scan_remaining := 0.0
 var stump_bodies: Dictionary = {}
 var build_action: String = ""
 var build_turns: int = 0
@@ -111,7 +117,7 @@ var accumulator: float = 0.0
 var grid_view: MeshInstance3D
 var route_view: MeshInstance3D
 var rally_flag: Node3D
-var elf_bag_row := HBoxContainer.new()
+@onready var elf_bag_row: PanelContainer = $HUD/BuilderBag
 var elf_bag_icons: Array[RtsIcon] = []
 var last_impact_id: int = 0
 var last_tower_shot_id := 0
@@ -160,11 +166,21 @@ func _ready() -> void:
 	footprints.configure(simulation)
 	var local_unit: Unit = simulation.units[active_player]
 	camera.configure(float(simulation.size), local_unit.position + Vector2(6, -1))
-	edge_toggle.toggled.connect(_set_edge_scroll)
 	settings = SettingsPanel.new()
 	$HUD.add_child(settings)
-	$HUD/Settings.pressed.connect(_open_settings)
-	settings.dismissed.connect(func() -> void: camera.controls_locked = false)
+	settings.z_index = 9
+	StoneSkin.title(menu_button)
+	StoneSkin.title(menu_content.get_node("Title"))
+	var plate := StoneSkin.panel(8)
+	menu_button.add_theme_stylebox_override("normal", plate)
+	var hover := plate.duplicate() as StyleBoxTexture
+	hover.modulate_color = Color(1.20, 1.14, 1.02)
+	menu_button.add_theme_stylebox_override("hover", hover)
+	menu_button.pressed.connect(_open_match_menu)
+	menu_content.get_node("Return").pressed.connect(_close_match_menu)
+	menu_content.get_node("Settings").pressed.connect(_open_settings)
+	menu_content.get_node("Leave").pressed.connect(_return_to_menu)
+	settings.dismissed.connect(func() -> void: menu_content.get_node("Settings").grab_focus())
 	preferences.changed.connect(_apply_settings)
 	_apply_settings()
 	_make_board()
@@ -178,15 +194,14 @@ func _ready() -> void:
 	upgrade_button = hunter_hud.building_actions["upgrade"]
 	gate_button = hunter_hud.building_actions["gate"]
 	$HUD/Selection/Row/Details/Health/Heart.show_mark("stat:health")
+	$HUD/Selection/Row/Details/Vitals/ManaIcon.show_mark("stat:mana")
 	trade.sender = _send_hunter_command
 	minimap.configure(simulation, camera, elf_colors)
-	minimap.place_ping = _place_ping
+	minimap.confirm_point = _confirm_minimap_point
+	$HUD/FocusElf/Portrait.show_mark("elf")
 	$HUD/FocusElf.pressed.connect(_focus_own_unit)
 	tactics.configure(simulation)
 	tactics.action.connect(_use_tactic)
-	$HUD/Development/Build.pressed.connect(_open_tactics.bind("build"))
-	$HUD/Development/Skills.pressed.connect(_open_tactics.bind("skills"))
-	$HUD/Development/Stats.pressed.connect(_open_tactics.bind("stats"))
 	trade.notice.connect(_trade_notice)
 	_make_outpost()
 	$HUD/Result/Content/Menu.pressed.connect(_return_to_menu)
@@ -200,14 +215,15 @@ func _ready() -> void:
 		lan.command_rejected.connect(_network_rejected)
 		$HUD/Status.text = "Ждём загрузки карты у всех игроков…"
 		lan.attach(simulation)
-	else:
-		$HUD/Status.text = "%s — ратуша · %s — очередь" % [preferences.binding_label("hall"), preferences.binding_label("queue")]
 
 
 func _process(delta: float) -> void:
 	if simulation == null:
 		return
-	_refresh_tower_hint()
+	if match_menu.visible and not online_match:
+		return
+	if not match_menu.visible:
+		_refresh_tower_hint()
 	if online_match:
 		_refresh_view(get_node("/root/LanSession").visual_alpha())
 		_update_ghost()
@@ -224,6 +240,15 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if settings.visible:
 		return
+	if preferences.binding_pressed("cancel", event):
+		if match_menu.visible:
+			_close_match_menu()
+		else:
+			_open_match_menu()
+		get_viewport().set_input_as_handled()
+		return
+	if match_menu.visible:
+		return
 	if selecting and event is InputEventMouseMotion:
 		_show_selection_box(event.position)
 	elif selecting and preferences.binding_matches("select", event) and not event.is_pressed():
@@ -235,7 +260,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if settings.visible or (online_match and lan.loading) or not event.is_pressed() or event.is_echo():
+	if match_menu.visible or settings.visible or (online_match and lan.loading) or not event.is_pressed() or event.is_echo():
 		return
 	if preferences.binding_pressed("settings", event):
 		_open_settings()
@@ -270,6 +295,8 @@ func _run_shortcut(event: InputEvent) -> void:
 		if not preferences.binding_matches(action, event):
 			continue
 		match action:
+			"attack_move", "move_order", "stop_order":
+				_begin_combat_order(action)
 			"menu_top":
 				_open_tactics("build" if active_player != 2 else "skills")
 			"menu_secondary":
@@ -311,8 +338,6 @@ func _run_shortcut(event: InputEvent) -> void:
 				_dismiss_selection()
 			"test_role":
 				_switch_local_role()
-			"cancel":
-				_cancel_input()
 			_:
 				if action.begins_with("item_"):
 					_send_command({"type": "use_item", "slot": int(action.trim_prefix("item_"))})
@@ -363,7 +388,7 @@ func _order_at(screen: Vector2, queued: bool) -> void:
 				$HUD/Status.text = "Точка сбора назначена"
 			return
 	if not selected_squad.is_empty():
-		_order_group(screen)
+		_order_group(screen, queued)
 	elif selected_engineer != 0:
 		_issue_engineer_order(screen)
 	if selected_player == active_player:
@@ -371,6 +396,11 @@ func _order_at(screen: Vector2, queued: bool) -> void:
 
 
 func _dismiss_selection() -> void:
+	if selected_building != null:
+		var cell: Vector2i = selected_building.get_meta("anchor")
+		if simulation.building_at(cell).get("owner") == active_player:
+			_send_command({"type": "demolish_building", "cell": cell})
+		return
 	if not selected_squad.is_empty():
 		var batch := MatchState.Warband.GROUP_LIMIT
 		for start: int in range(0, selected_squad.size(), batch):
@@ -385,6 +415,7 @@ func _switch_local_role() -> void:
 		return
 	_cancel_build()
 	active_player = 3 - active_player
+	tree_scan_remaining = 0.0
 	for effect: Node in tower_effects.get_children():
 		effect.queue_free()
 	selected_squad.clear()
@@ -398,27 +429,6 @@ func _switch_local_role() -> void:
 	$HUD/Status.text = ""
 	selected_building = null
 	camera.set_focus(unit.position)
-
-
-func _cancel_input() -> void:
-	if not aimed_ability.is_empty() or not aimed_order.is_empty():
-		aimed_ability = ""
-		aimed_order = ""
-		$HUD/Status.text = ""
-	elif tactics.visible:
-		tactics.close_panel()
-	elif not build_action.is_empty():
-		_cancel_build()
-	elif not trade.selected_shop.is_empty():
-		trade.close_shop()
-	elif not selected_squad.is_empty() or selected_engineer != 0:
-		selected_squad.clear()
-		selected_engineer = 0
-		selected_player = active_player
-	else:
-		_send_command({"type": "cancel_move"})
-		selected_player = 0
-		selected_building = null
 
 
 func _show_selection_box(end: Vector2) -> void:
@@ -447,7 +457,7 @@ func _select_group(bounds: Rect2, additive: bool = false) -> void:
 	if own_body != null and _inside_selection(bounds, own_body):
 		selected_player = active_player
 	for id: int in worker_bodies:
-		if simulation.crew_member(id).get("owner") == active_player and not selected_squad.has(id) and _inside_selection(bounds, worker_bodies[id]):
+		if _can_select_crew(id) and not selected_squad.has(id) and _inside_selection(bounds, worker_bodies[id]):
 			selected_squad.append(id)
 
 
@@ -456,7 +466,7 @@ func _inside_selection(bounds: Rect2, body: StaticBody3D) -> bool:
 	return body.visible and not camera.is_position_behind(center) and bounds.has_point(camera.unproject_position(center))
 
 
-func _order_group(screen: Vector2) -> void:
+func _order_group(screen: Vector2, queued: bool = false) -> void:
 	var members := PackedInt32Array()
 	for id: int in selected_squad:
 		if not simulation.forestry.workers.has(id):
@@ -487,7 +497,8 @@ func _order_group(screen: Vector2) -> void:
 			return
 		command["intent"] = "move"
 		command["target"] = Vector2(point.x, point.z)
-	$HUD/Status.text = "Приказ отдан" if _send_command(command) else "Цель недоступна"
+	var shift_path: bool = queued and command["intent"] == "move"
+	$HUD/Status.text = ("Точка добавлена в маршрут" if shift_path else "Приказ отдан") if _send_command(command, shift_path) else "Цель недоступна"
 
 
 func _create_tower_hint() -> void:
@@ -619,6 +630,13 @@ func _body_at(screen: Vector2) -> StaticBody3D:
 	var body := hit.get("collider") as StaticBody3D
 	if body == null or body.collision_layer == 0:
 		return null
+	if body.has_meta("tree_mesh") and float(body.get_meta("tree_mesh").transparency) > 0.3:
+		query.exclude = [body.get_rid()]
+		var behind := get_world_3d().direct_space_state.intersect_ray(query)
+		var other := behind.get("collider") as StaticBody3D
+		if other != null and not other.has_meta("tree_mesh"):
+			body = other
+			hit = behind
 	var ground: Variant = terrain_view.ray_point(camera, screen)
 	if ground is Vector3 and origin.distance_to(ground) + 0.1 < origin.distance_to(hit["position"]):
 		return null
@@ -641,7 +659,11 @@ func _pick(screen: Vector2, double_click: bool = false) -> void:
 	if body.has_meta("worker_id"):
 		var id := int(body.get_meta("worker_id"))
 		var worker := simulation.crew_member(id)
-		if worker.get("owner") == active_player:
+		if worker.get("kind") == "goblin_wave":
+			if worker.get("owner") == active_player:
+				$HUD/Status.text = "Гоблины следуют к флажку крепости"
+			return
+		if _can_select_crew(id):
 			if double_click:
 				_select_matching_units(id)
 			else:
@@ -660,8 +682,13 @@ func _select_matching_units(id: int) -> void:
 	var region := get_viewport().get_visible_rect()
 	region.end.y = minf(region.end.y, $HUD/Dock.get_global_rect().position.y)
 	for candidate: int in worker_bodies:
-		if simulation.crew_member(candidate).get("owner") == active_player and _crew_type(candidate) == signature and _inside_selection(region, worker_bodies[candidate]):
+		if _can_select_crew(candidate) and _crew_type(candidate) == signature and _inside_selection(region, worker_bodies[candidate]):
 			selected_squad.append(candidate)
+
+
+func _can_select_crew(id: int) -> bool:
+	var worker := simulation.crew_member(id)
+	return worker.get("owner") == active_player and worker.get("kind") != "goblin_wave"
 
 
 func _crew_type(id: int) -> Array:
@@ -670,25 +697,38 @@ func _crew_type(id: int) -> Array:
 	return [member.get("kind", fallback), member.get("tier", 0)]
 
 
-func _set_edge_scroll(enabled: bool) -> void:
-	preferences.update("edge_scroll", enabled)
-	preferences.save()
+func _open_match_menu() -> void:
+	selecting = false
+	selection_box.hide()
+	tower_hint.hide()
+	_cancel_build()
+	aimed_order = ""
+	aimed_ability = ""
+	camera.controls_locked = true
+	camera.dragging = false
+	match_menu.show()
+	menu_content.get_node("Return").grab_focus()
+
+
+func _close_match_menu() -> void:
+	match_menu.hide()
+	camera.controls_locked = false
 
 
 func _open_settings() -> void:
-	selecting = false
-	selection_box.hide()
-	camera.controls_locked = true
+	if not match_menu.visible:
+		_open_match_menu()
 	settings.open_panel()
 
 
 func _apply_settings() -> void:
 	var values: Dictionary = preferences.values
+	$HUD/FocusElf.tooltip_text = "Выбрать своего строителя и навести камеру · %s" % preferences.binding_label("focus")
 	camera.edge_scroll = values["edge_scroll"]
 	camera.arrow_keys = values["arrow_keys"]
 	camera.invert_zoom = values["invert_zoom"]
 	camera.pan_speed = values["camera_speed"]
-	edge_toggle.set_pressed_no_signal(camera.edge_scroll)
+	menu_button.tooltip_text = "Меню матча · %s" % preferences.binding_label("cancel")
 	ui_sounds.volume_linear = values["interface"]
 	combat_sounds.volume_linear = values["combat"]
 
@@ -759,7 +799,7 @@ func _make_unit(player_id: int) -> void:
 		body.add_child(status_fx)
 		body.set_meta("status_fx", status_fx)
 	if champion and body.has_meta("rig"):
-		SceneDetails.arm_elf(body.get_meta("rig"), true)
+		SceneDetails.arm_champion(body.get_meta("rig"), true)
 	_add_health_bar(body, float(unit.size) * 0.8, capsule.height + 0.25)
 	bodies[player_id] = body
 
@@ -814,19 +854,15 @@ func _refresh_rally_flag(cell: Vector2i) -> void:
 
 
 func _make_elf_bag() -> void:
-	elf_bag_row.name = "ElfInventory"
-	elf_bag_row.hide()
-	$HUD/Selection/Row/Details.add_child(elf_bag_row)
-	var label := Label.new()
-	label.text = "Сумка"
-	label.add_theme_font_size_override("font_size", 13)
-	elf_bag_row.add_child(label)
+	elf_bag_row.add_theme_stylebox_override("panel", StoneSkin.panel(8))
+	StoneSkin.title($HUD/BuilderBag/Contents/Title)
+	var slots: GridContainer = $HUD/BuilderBag/Contents/Slots
 	for slot: int in range(MatchState.ELF_BAG_SLOTS):
 		var button := Button.new()
-		button.custom_minimum_size = Vector2(30, 30)
+		button.custom_minimum_size = Vector2(38, 38)
 		button.focus_mode = Control.FOCUS_NONE
 		button.pressed.connect(_use_elf_slot.bind(slot))
-		elf_bag_row.add_child(button)
+		slots.add_child(button)
 		var icon := RtsIcon.new()
 		icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 2)
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -875,7 +911,7 @@ func _refresh_view(alpha: float) -> void:
 		selected_player = active_player
 		selected_building = null
 		camera.set_focus(simulation.units[active_player].position)
-		$HUD/Status.text = "Герой эльфов вернулся в бой"
+		$HUD/Status.text = "Герой людей вернулся в бой"
 	for player: int in simulation.units:
 		if simulation.units[player].health <= 0.0:
 			continue
@@ -921,11 +957,12 @@ func _refresh_view(alpha: float) -> void:
 			if simulation.warband.champions.has(player_id):
 				_animate_fighter(rig, simulation.warband.champions[player_id], alpha)
 			if player_id == 2:
-				SceneDetails.update_troll_equipment(rig, simulation.hunter_attack_power(), simulation.hunter_armor())
+				SceneDetails.update_troll_equipment(rig, simulation.hunter_attack_power(), simulation.hunter_armor(), simulation.hunter_inventory)
 				var phase := simulation.hunter_swing_phase(alpha)
 				if phase >= 0.0:
 					SceneDetails.animate_swing(rig, simulation.hunter_swing_target - unit.position, phase, simulation.hunter_swing_impact_phase())
 	_refresh_visibility(alpha)
+	_refresh_tree_transparency(get_process_delta_time())
 	footprints.end_frame()
 	_refresh_income_popups(alpha)
 	_refresh_damage_popups(alpha)
@@ -939,20 +976,7 @@ func _refresh_view(alpha: float) -> void:
 	minimap.visible = not _hunter_blind()
 	minimap.refresh(active_player)
 	var active: Unit = simulation.units[active_player]
-	$HUD/Active.text = "%s   ·   Золото %d" % [active.definition["name"], simulation.gold[active_player]]
-	if active_player != 2:
-		$HUD/Active.text += "  ·  Древесина %d  ·  Кр. %d  ·  +%.1f/с" % [
-			simulation.wood[active_player], simulation.crystals[active_player], simulation.passive_income(active_player, "gold")
-		]
-	else:
-		var income := simulation.passive_income(2, "gold")
-		if income > 0:
-			$HUD/Active.text += "  ·  +%.0f/с" % income
-		var last := simulation.hunter_last_damage_gold_tick
-		if last >= 0 and simulation.tick - last <= simulation.ticks_per_second * 1.4:
-			$HUD/Active.text += "  ·  +%d за урон" % simulation.hunter_last_damage_gold
-		if simulation.hunter_at_outpost():
-			$HUD/Active.text += "  ·  Лечение"
+	$HUD/Resources.refresh(simulation, active_player)
 	var elapsed := floori(float(simulation.tick) / simulation.ticks_per_second)
 	$HUD/Time.text = "%02d:%02d" % [floori(float(elapsed) / 60.0), elapsed % 60]
 	var troll_view := active_player == 2
@@ -963,14 +987,14 @@ func _refresh_view(alpha: float) -> void:
 	trade.refresh(play_trade)
 	var building_cell: Vector2i = selected_building.get_meta("anchor") if selected_building != null else Vector2i(-1, -1)
 	hunter_hud.refresh(active_player, selected_player, simulation.winner.is_empty() and active.health > 0.0, building_cell,
-		not selected_squad.is_empty() and selected_player != active_player)
+		not selected_squad.is_empty() and selected_player != active_player, _has_combat_selection(), aimed_order)
 	building_queue.refresh(simulation, active_player, building_cell)
 	_refresh_rally_flag(building_cell)
 	_refresh_elf_bag(building_cell)
 	_update_selection_layout(troll_view)
 	if not simulation.winner.is_empty() and not $HUD/Result.visible:
 		_cancel_build()
-		$HUD/Result/Content/Summary.text = "Эльфы победили" if simulation.winner == "builders" else "Тролль победил"
+		$HUD/Result/Content/Summary.text = "Люди победили" if simulation.winner == "builders" else "Тролль победил"
 		$HUD/Result.show()
 	route_mesh.clear_surfaces()
 	_refresh_upgrade_button()
@@ -979,6 +1003,7 @@ func _refresh_view(alpha: float) -> void:
 
 
 func _refresh_selection() -> void:
+	vitals.hide()
 	_refresh_squad_rings()
 	if selected_engineer != 0 and not simulation.engineers.crew.has(selected_engineer):
 		selected_engineer = 0
@@ -992,21 +1017,24 @@ func _refresh_selection() -> void:
 			var unit: Unit = member["unit"]
 			if simulation.forestry.workers.has(id):
 				var tier: Dictionary = simulation.content["forestry"]["tiers"][str(member["tier"])]
-				_set_card(tier["name"], "elf", unit.health, simulation.content["forestry"]["worker_health"],
+				_set_card(tier["name"], RtsIcon.crew_portrait("woodcutter", member["tier"]), unit.health, simulation.content["forestry"]["worker_health"],
 					"Груз %d/%d · %s — уволить" % [member["load"], member["capacity"], preferences.binding_label("dismiss")])
 				_draw_selection_route(unit, worker_bodies[id].position)
 				return
 			if id >= 0:
-				_set_card(unit.definition["name"], "elf" if active_player != 2 else "hunter", unit.health, unit.definition["health"],
-					"Урон %.0f · Скорость %.1f" % [unit.definition["damage"], unit.speed])
-				_draw_selection_route(unit, worker_bodies[id].position)
+				var stats := "Урон %.0f · Скорость %.1f" % [unit.definition["damage"], unit.speed]
+				var waypoints: Array = member.get("waypoints", [])
+				if member["kind"] in ["wolf", "infantry"]:
+					stats += "\n%s + %s — добавить точку (%d)" % [preferences.binding_label("queue"), preferences.binding_label("order"), waypoints.size()]
+				_set_card(unit.definition["name"], RtsIcon.crew_portrait(member["kind"], member["tier"]), unit.health, unit.definition["health"], stats)
+				_draw_selection_route(unit, worker_bodies[id].position, waypoints)
 				return
 			selected_engineer = id
 		else:
 			var hint := "%s — приказ бойцам" % preferences.binding_label("order")
 			if active_player != 2:
 				hint += " · %s — распустить" % preferences.binding_label("dismiss")
-			_set_card("Отряд · %d" % selected_squad.size(), "elf" if active_player != 2 else "hunter", 0, 0, hint)
+			_set_card("Отряд · %d" % selected_squad.size(), _squad_portrait(), 0, 0, hint)
 			return
 	if selected_engineer != 0:
 		var engineer: Dictionary = simulation.engineers.crew[selected_engineer]
@@ -1023,27 +1051,34 @@ func _refresh_selection() -> void:
 		_draw_selection_route(unit, body.position)
 		var orders: Array = simulation.unit_orders.get(selected_player, [])
 		var suffix := "\nВ очереди %d" % orders.size() if selected_player == active_player and not orders.is_empty() else ""
+		_show_vitals(unit, selected_player)
 		if selected_player == 2:
-			var stats := "Ур. %d  ·  Опыт %d/%d  ·  Мана %d/%d" % [
-				simulation.hero.level, int(simulation.hero.xp), int(simulation.hero.next_xp()),
-				roundi(unit.mana), roundi(simulation.max_mana(2))
-			]
+			var stats := "Атака по пути" if unit.march_target.is_finite() else ""
 			var effects := _effect_summary(unit)
 			if effects != "Без эффектов":
-				stats += "\n" + effects
+				stats += ("\n" if not stats.is_empty() else "") + effects
 			_set_card(unit.definition["name"], "hunter", unit.health, simulation.hunter_max_health(), stats + suffix)
 		else:
-			var stats := "Ур. %d  ·  Мана %d / %d" % [
-				maxi(1, simulation.tech_level(selected_player)), roundi(unit.mana), roundi(simulation.max_mana(selected_player))
-			]
+			var stats := ""
 			var effects := _effect_summary(unit)
 			if effects != "Без эффектов":
-				stats += "\n" + effects
+				stats += ("\n" if not stats.is_empty() else "") + effects
 			_set_card(unit.definition["name"], "elf", unit.health, float(unit.definition["health"]), stats + suffix)
 	elif selected_building != null:
 		_show_building_card()
 	else:
 		_set_card("Нет выделения", "", 0.0, 0.0, "")
+
+
+func _squad_portrait() -> String:
+	var first := _crew_type(selected_squad[0])
+	for id: int in selected_squad:
+		var other := _crew_type(id)
+		if other[0] != first[0]:
+			return "helmet"
+		if other[1] != first[1]:
+			first[1] = 1
+	return RtsIcon.crew_portrait(first[0], first[1])
 
 
 func _refresh_squad_rings() -> void:
@@ -1070,13 +1105,16 @@ func _animate_fighter(rig: Node3D, member: Dictionary, alpha: float) -> void:
 	SceneDetails.animate_swing(rig, member["facing"], clampf((age + 2.5) / 9.0, 0.0, 1.0), 0.28)
 
 
-func _draw_selection_route(unit: Unit, origin: Vector3) -> void:
+func _draw_selection_route(unit: Unit, origin: Vector3, waypoints: Array = []) -> void:
 	var offset := Vector3.UP * 0.07
 	var points := PackedVector3Array([origin + offset])
 	for cell: Vector2i in unit.path:
 		var point := unit.center(cell)
 		if active_player == 2 and not simulation.hunter_can_see(point):
 			break
+		points.append(_world(point) + offset)
+	for job: Dictionary in waypoints:
+		var point: Vector2 = job["target"]
 		points.append(_world(point) + offset)
 	if points.size() < 2:
 		return
@@ -1099,6 +1137,7 @@ func _refresh_crew(alpha: float) -> void:
 		var engineer := id < 0
 		var fighter := simulation.warband.fighters.has(id)
 		var wolf: bool = worker.get("kind") == "wolf"
+		var raid: bool = worker.get("kind") == "goblin_wave"
 		var tier := int(worker.get("tier", 1))
 		var unit: Unit = worker["unit"]
 		var body: StaticBody3D = worker_bodies.get(id)
@@ -1109,6 +1148,8 @@ func _refresh_crew(alpha: float) -> void:
 			var new_rig: Node3D
 			if wolf:
 				new_rig = SceneDetails.make_wolf(body)
+			elif raid:
+				new_rig = CrewModels.make_raid(body, int(unit.definition["members"]), tier)
 			elif engineer or fighter:
 				new_rig = CrewModels.make(body, engineer, tier, team)
 			else:
@@ -1128,7 +1169,7 @@ func _refresh_crew(alpha: float) -> void:
 			worker_bodies[id] = body
 		body.position = _world(unit.previous_position.lerp(unit.position, alpha))
 		var shown: bool
-		if wolf:
+		if wolf or raid:
 			shown = active_player == 2 or simulation.elf_can_see(unit.position)
 		else:
 			shown = active_player != 2 or simulation.hunter_can_see(unit.position)
@@ -1153,6 +1194,8 @@ func _refresh_crew(alpha: float) -> void:
 			full_health = float(simulation.content["forestry"]["worker_health"])
 		if wolf:
 			SceneDetails.animate_wolf(body.get_meta("rig"), unit.position - unit.previous_position, worker["facing"], simulation.tick + alpha, int(worker["swing"]))
+		elif raid:
+			CrewModels.animate_raid(body.get_meta("rig"), unit.position - unit.previous_position, worker["facing"], simulation.tick + alpha, int(worker["swing"]))
 		else:
 			SceneDetails.animate_unit(body.get_meta("rig"), unit.position - unit.previous_position, direction, simulation.tick + alpha)
 			if fighter:
@@ -1228,7 +1271,7 @@ func _show_building_card() -> void:
 		if active_player == 2:
 			stats += "\nВолки %d/%d" % [simulation.army_count(2, "hire_wolf", true), simulation.content["military"]["wolves"]["limit"]]
 		else:
-			stats += "\nРазрушение крепости приносит эльфам победу"
+			stats += "\nРазрушение крепости приносит людям победу"
 	elif kind == "mill":
 		stats = "Лесорубы %d/%d" % [simulation.forestry.staff(anchor), simulation.forestry.capacity(simulation)]
 	elif kind == "repair":
@@ -1268,7 +1311,24 @@ func _set_ring(center: Vector3, footprint: Vector2) -> void:
 	ring.scale = Vector3(footprint.x, 1.0, footprint.y)
 
 
+func _show_vitals(unit: Unit, player: int) -> void:
+	vitals.show()
+	vitals.get_node("Mana").max_value = simulation.max_mana(player)
+	vitals.get_node("Mana").value = unit.mana
+	vitals.get_node("ManaText").text = "%d / %d МП" % [roundi(unit.mana), roundi(simulation.max_mana(player))]
+	var xp: ProgressBar = vitals.get_node("XP")
+	xp.visible = player == 2
+	var level := simulation.hero.level if player == 2 else maxi(1, simulation.tech_level(player))
+	vitals.get_node("Level").text = "Ур. %d" % level
+	if player == 2:
+		var capped := level >= int(simulation.hero.rules["level_cap"])
+		xp.max_value = simulation.hero.next_xp()
+		xp.value = xp.max_value if capped else simulation.hero.xp
+		xp.tooltip_text = "Максимальный уровень" if capped else "Опыт · %d / %d" % [int(xp.value), int(xp.max_value)]
+
+
 func _set_card(title: String, icon: String, current_health: float, max_health: float, description: String) -> void:
+	selection_stats.visible = not description.is_empty()
 	if info.text != title:
 		info.text = title
 	if selection_stats.text != description:
@@ -1808,6 +1868,56 @@ func _refresh_visibility(alpha: float = 0.0) -> void:
 			selected_building = null
 
 
+func _refresh_tree_transparency(delta: float) -> void:
+	tree_scan_remaining -= delta
+	if tree_scan_remaining <= 0.0:
+		tree_scan_remaining = 0.07
+		covered_trees.clear()
+		if not _hunter_blind():
+			_scan_tree_coverage()
+		for tree: MeshInstance3D in covered_trees:
+			fading_trees[tree] = true
+	for tree: Variant in fading_trees.keys():
+		if not is_instance_valid(tree) or tree.is_queued_for_deletion():
+			fading_trees.erase(tree)
+			continue
+		var target := 0.78 if covered_trees.has(tree) else 0.0
+		tree.transparency = move_toward(tree.transparency, target, delta * 4.8)
+		if is_zero_approx(tree.transparency) and target == 0.0:
+			fading_trees.erase(tree)
+
+
+func _scan_tree_coverage() -> void:
+	for group: Dictionary in [bodies, worker_bodies, construction_markers]:
+		for subject: Node3D in group.values():
+			if subject.visible:
+				_find_covering_trees(subject.global_position + Vector3.UP * 0.60)
+	for body: StaticBody3D in building_bodies.values():
+		if body.visible and not body.has_meta("tree_mesh"):
+			var roof := body.global_position + Vector3.UP * 0.82
+			_find_covering_trees(roof)
+			var definition: Dictionary = body.get_meta("definition")
+			if int(definition["size"]) >= 2:
+				var half := minf(1.3, float(definition["size"]) * 0.33)
+				_find_covering_trees(roof + Vector3(half, 0, half))
+				_find_covering_trees(roof + Vector3(-half, 0, half))
+
+
+func _find_covering_trees(subject: Vector3) -> void:
+	if not camera.is_position_in_frustum(subject):
+		return
+	var eye := camera.global_position
+	var center := Vector2i(floori(subject.x), floori(subject.z))
+	for y: int in range(center.y - 6, center.y + 7):
+		for x: int in range(center.x - 6, center.x + 7):
+			var body: StaticBody3D = building_bodies.get(Vector2i(x, y))
+			if body == null or not body.visible or not body.has_meta("tree_mesh"):
+				continue
+			var tree: MeshInstance3D = body.get_meta("tree_mesh")
+			if not covered_trees.has(tree) and ForestModels.crown_covers(tree, eye, subject):
+				covered_trees[tree] = true
+
+
 func _set_body_visibility(body: StaticBody3D, show_body: bool) -> void:
 	body.visible = show_body
 	body.collision_layer = 1 if show_body else 0
@@ -1910,6 +2020,54 @@ func _use_tactic(command: String, option: String) -> void:
 	tactics.refresh()
 
 
+func _selected_fighters() -> PackedInt32Array:
+	var fighters := PackedInt32Array()
+	for id: int in selected_squad:
+		var member: Dictionary = simulation.warband.fighters.get(id, {})
+		if member.get("owner") == active_player and member.get("kind") in ["wolf", "infantry"]:
+			fighters.append(id)
+	return fighters
+
+
+func _has_combat_selection() -> bool:
+	return not spectator and selected_building == null and ((active_player == 2 and selected_player == 2) or not _selected_fighters().is_empty())
+
+
+func _begin_combat_order(key: String) -> void:
+	if not _has_combat_selection() or _hunter_blind():
+		return
+	_cancel_build()
+	tactics.close_panel()
+	aimed_ability = ""
+	aimed_order = key
+	if key == "stop_order":
+		_confirm_combat_order(Vector2.ZERO, false)
+		return
+	var title := "Атака по пути" if key == "attack_move" else "Идти"
+	$HUD/Status.text = "%s · %s по земле или миникарте" % [title, preferences.binding_label("select")]
+
+
+func _confirm_combat_order(point: Vector2, queued: bool) -> void:
+	var intent: String = {"attack_move": "attack_move", "move_order": "move", "stop_order": "stop"}[aimed_order]
+	aimed_order = ""
+	var accepted := false
+	if _has_combat_selection():
+		var fighters := _selected_fighters()
+		if not fighters.is_empty():
+			accepted = _send_command({"type": "group_order", "members": fighters, "intent": intent, "target": point}, queued)
+		if active_player == 2 and selected_player == 2:
+			var action: String = {"move": "move_to", "attack_move": "attack_move", "stop": "cancel_move"}[intent]
+			accepted = _send_command({"type": action, "target": point}, queued) or accepted
+	$HUD/Status.text = ("В очереди" if queued else "Приказ принят") if accepted else "Приказ недоступен"
+
+
+func _confirm_minimap_point(point: Vector2) -> bool:
+	if aimed_order in ["attack_move", "move_order"]:
+		_confirm_combat_order(point, preferences.binding_held("queue"))
+		return true
+	return _place_ping(point)
+
+
 func _begin_order(order: String) -> void:
 	if order == "repair" and simulation.warband.champions.has(active_player):
 		return
@@ -1947,6 +2105,10 @@ func _target_tactic(screen: Vector2, queued: bool = false) -> void:
 		_place_ping(minimap.world_point_at(screen))
 		return
 	var point: Variant = terrain_view.ray_point(camera, screen)
+	if aimed_order in ["attack_move", "move_order"]:
+		if point is Vector3:
+			_confirm_combat_order(Vector2(point.x, point.z), queued)
+		return
 	if aimed_order == "ping":
 		if point is Vector3:
 			_place_ping(Vector2(point.x, point.z))
@@ -2000,13 +2162,11 @@ func _focus_own_unit() -> void:
 
 func _refresh_game_status() -> void:
 	var hunting := simulation.hunt_started()
-	var phase := simulation.match_phase()
-	if not hunting:
+	$HUD/Phase.visible = not hunting and not _hunter_blind()
+	if $HUD/Phase.visible:
 		var seconds := ceili(float(simulation.preparation_ticks - simulation.tick) / simulation.ticks_per_second)
-		phase += " %d с" % seconds
-	$HUD/Phase.text = "%s   ·   Эльфы %d" % [phase, simulation.alive_elves()]
+		$HUD/Phase.text = "До охоты · %d с" % seconds
 	if hunting and not last_hunt_started:
-		$HUD/Status.text = "Тролль освобождён"
 		ui_sounds.play_effect("release")
 	var loading: bool = online_match and lan.loading
 	$HUD/HunterBlackout.visible = loading or _hunter_blind()
@@ -2017,10 +2177,6 @@ func _refresh_game_status() -> void:
 		$HUD/HunterBlackout/Countdown.text = "Охота начнётся через %d с" % seconds
 	last_hunt_started = hunting
 	$HUD/FocusElf.visible = active_player != 2 and not spectator
-	var main_controls := not spectator and (selected_squad.is_empty() or selected_player == active_player)
-	$HUD/Development/Build.visible = main_controls and active_player != 2 and not simulation.warband.champions.has(active_player)
-	$HUD/Development/Skills.visible = main_controls
-	$HUD/Development/Stats.visible = main_controls and active_player == 2
 
 
 func _effect_summary(unit: Unit) -> String:
@@ -2186,20 +2342,33 @@ func _refresh_combat_sounds() -> void:
 
 
 func _update_selection_layout(troll_view: bool) -> void:
-	var viewport_width := get_viewport().get_visible_rect().size.x
-	var right := minf(-474.0, 578.0 - viewport_width) if troll_view else minf(-245.0, 578.0 - viewport_width)
-	var top := -143.0
+	var right := hunter_hud.offset_left
+	if troll_view:
+		right = trade.offset_left
+	elif elf_bag_row.visible:
+		var width := get_viewport().get_visible_rect().size.x
+		var available := width + hunter_hud.offset_left - selection_card.offset_left
+		right = hunter_hud.offset_left - clampf(available * 0.34, 164.0, 258.0)
+		elf_bag_row.offset_left = right
 	if selection_card.offset_right != right:
 		selection_card.offset_right = right
-	if selection_card.offset_top != top:
-		selection_card.offset_top = top
-	var portrait_size := Vector2(64, 64)
-	if portrait.custom_minimum_size != portrait_size:
-		portrait.custom_minimum_size = portrait_size
+	var compact := not troll_view and selected_player != 0 and selected_player != 2
+	var row_flags := Control.SIZE_SHRINK_BEGIN if compact else Control.SIZE_FILL
+	$HUD/Selection/Row/Details/Vitals/ManaIcon.visible = compact
+	health_row.size_flags_horizontal = row_flags
+	vitals.size_flags_horizontal = row_flags
+	health_bar.custom_minimum_size.x = 112.0 if compact else 24.0
+	$HUD/Selection/Row/Details/Vitals/Mana.custom_minimum_size.x = 112.0 if compact else 32.0
 
 
 func _elf_panel_action(key: String) -> void:
-	if active_player == 2 and key not in ["wolf_menu", "upgrade", "clear_building_queue"]:
+	if key in ["hero_skills", "hero_stats"]:
+		_open_tactics("skills" if key == "hero_skills" else "stats")
+		return
+	if key in ["attack_move", "move_order", "stop_order"]:
+		_begin_combat_order(key)
+		return
+	if active_player == 2 and key not in ["wolf_menu", "upgrade", "clear_building_queue", "summon_goblins"]:
 		return
 	match key:
 		"build":
@@ -2215,6 +2384,11 @@ func _elf_panel_action(key: String) -> void:
 			_open_tactics(menu)
 		"clear_building_queue":
 			_clear_selected_queue()
+		"summon_goblins":
+			if selected_building != null:
+				var anchor: Vector2i = selected_building.get_meta("anchor")
+				var summoned := _send_command({"type": "summon_goblins", "cell": anchor})
+				$HUD/Status.text = "Гоблины выдвинулись к флажку" if summoned else "Нужен свободный выход из крепости"
 		"remove":
 			_begin_build("remove_wall")
 		_:
@@ -2378,7 +2552,7 @@ func _send_command(command: Dictionary, queued: bool = false) -> bool:
 		match command.get("type"):
 			"toggle_gate":
 				ui_sounds.play_effect("gate")
-			"move_to", "attack", "gather_wood", "repair", "visit_shop", "build_structure", "place_wall", "build_camp", "build_gate", "build_tower":
+			"move_to", "attack_move", "group_order", "attack", "gather_wood", "repair", "visit_shop", "build_structure", "place_wall", "build_camp", "build_gate", "build_tower":
 				ui_sounds.play_effect("command")
 	return accepted
 
@@ -2388,7 +2562,11 @@ func _send_hunter_command(command: Dictionary) -> bool:
 
 
 func _network_started(map_name: String) -> void:
-	$HUD/Status.text = "Карта по итогам голосования · %s" % map_name
+	var notice := "Карта по итогам голосования · %s" % map_name
+	$HUD/Status.text = notice
+	await get_tree().create_timer(3.0).timeout
+	if $HUD/Status.text == notice:
+		$HUD/Status.text = ""
 
 
 func _network_closed(message: String) -> void:

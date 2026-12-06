@@ -18,7 +18,7 @@ var choices: Dictionary = {}
 
 const TITLES := {
 	"build": "Строительство", "skills": "Способности", "stats": "Характеристики", "stat_shop": "Характеристики",
-	"research": "Исследовательский центр", "elf_shop": "Лавка эльфов",
+	"research": "Исследовательский центр", "elf_shop": "Лавка людей",
 	"specialize": "Специализация башни", "engineers": "Казарма инженеров", "woodcutters": "Наём лесорубов", "infantry": "Наём пехоты", "wolves": "Наём волков", "champions": "Призыв героя"
 }
 const STAT_LABELS := {
@@ -250,9 +250,13 @@ func refresh() -> void:
 				var data: Dictionary = state.content["military"]["wolves"] if mode == "wolves" else state.content["military"]["infantry"]["tiers"][key]
 				var name := str(data["name"]) if mode == "wolves" else "%s · Т%s" % [data["name"], key]
 				var description := "%d ХП · %d урона за удар · %.1f кл./с" % [data["health"], data["damage"], data["speed"]]
+				if data.has("armor"):
+					description += "\n%d брони · %.2f с между ударами" % [data["armor"], data["interval"]]
+				if mode == "wolves":
+					description += "\nАтакует ближайших врагов. %s + %s по земле — добавить точку маршрута." % [bindings.binding_label("queue"), bindings.binding_label("order")]
 				_job_button(button, name, description, "hire_wolf" if mode == "wolves" else "hire_infantry", key)
 			"champions":
-				var description := "Погибший эльф вернётся героем и сам будет им управлять."
+				var description := "Погибший строитель вернётся героем и сам будет им управлять."
 				_job_button(button, "Игрок %s" % key, description, "hire_champion", key)
 			"woodcutters":
 				var tier: Dictionary = state.content["forestry"]["tiers"][key]

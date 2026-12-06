@@ -63,6 +63,10 @@ func _load_bindings(file: ConfigFile) -> void:
 			migrated.append(id)
 		elif code is int and (GameBindings.valid(code) or (code == 0 and can_clear_binding(id))):
 			bindings[id] = code
+	# Preserve existing shortcuts when adding commands to an older profile.
+	for id: String in ["attack_move", "move_order", "stop_order"]:
+		if not file.has_section_key("controls", id) and occupied_bindings(id).has(bindings[id]):
+			bindings[id] = 0
 	for id: String in migrated:
 		var occupied := occupied_bindings(id)
 		if occupied.has(bindings[id]):

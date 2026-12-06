@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://view/menu.gd" id="1"]
 [ext_resource type="Script" path="res://view/session_setup.gd" id="2"]
-[ext_resource type="Texture2D" path="res://view/menu_background.png" id="3"]
+[ext_resource type="Texture2D" path="res://view/human_menu_background.png" id="3"]
 
 [node name="Menu" type="Control"]
 layout_mode = 3
@@ -48,7 +48,7 @@ theme_override_constants/separation = 10
 layout_mode = 2
 theme_override_font_sizes/font_size = 48
 theme_override_constants/line_spacing = -4
-text = "ЭЛЬФЫ
+text = "ЛЮДИ
 И ТРОЛЛЬ"
 
 [node name="Divider" type="ColorRect" parent="Front/Inset/Content"]
@@ -80,7 +80,7 @@ text = "Локальная игра"
 custom_minimum_size = Vector2(0, 51)
 layout_mode = 2
 alignment = 0
-text = "Внешность эльфа"
+text = "Внешность строителя"
 
 [node name="Settings" type="Button" parent="Front/Inset/Content"]
 custom_minimum_size = Vector2(0, 51)

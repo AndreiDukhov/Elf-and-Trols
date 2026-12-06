@@ -3,17 +3,20 @@ extends RefCounted
 const CONTROLS := {
 	"select": ["Выделение и подтверждение", -MOUSE_BUTTON_LEFT],
 	"order": ["Приказ мышью", -MOUSE_BUTTON_RIGHT],
+	"attack_move": ["Атака по пути", KEY_A],
+	"move_order": ["Идти в точку", KEY_M],
+	"stop_order": ["Остановиться", KEY_S],
 	"ping": ["Режим метки на карте", KEY_N],
 	"queue": ["Очередь и добавление к выделению", KEY_SHIFT],
-	"cancel": ["Отмена действия", KEY_ESCAPE],
+	"cancel": ["Меню матча / назад", KEY_ESCAPE],
 	"clear_queue": ["Очистить очередь", KEY_BACKSPACE],
 	"focus": ["Выбрать своего персонажа и навести камеру", KEY_F1],
-	"dismiss": ["Распустить выбранный отряд", KEY_DELETE],
+	"dismiss": ["Снести своё здание / распустить отряд", KEY_DELETE],
 	"settings": ["Настройки", KEY_F10],
 	"grid": ["Включить сетку", KEY_G],
 	"test_role": ["Сменить роль в одиночной игре", KEY_TAB],
-	"menu_top": ["Строительство эльфа / навыки тролля", KEY_9],
-	"menu_secondary": ["Навыки эльфа / характеристики тролля", KEY_0],
+	"menu_top": ["Строительство строителя / навыки тролля", KEY_9],
+	"menu_secondary": ["Навыки строителя / характеристики тролля", KEY_0],
 	"wall": ["Строить стену", KEY_1],
 	"demolish": ["Снос своего здания", KEY_3],
 	"upgrade": ["Улучшить здание", KEY_4],
@@ -56,7 +59,7 @@ static func definitions() -> Dictionary:
 		if definition.has("cost") and not definition.get("specialization", false) and kind not in ["wall", "tower", "camp", "gate"]:
 			items["construct_" + kind] = ["Строить: " + str(definition["name"]), KEY_NONE, "Строительство"]
 	var sets := {"elf": config["elf_abilities"], "troll": config["hero"]["abilities"], "champion": config["champion_abilities"]}
-	var captions := {"elf": "Навыки эльфа", "troll": "Навыки тролля", "champion": "Навыки героя"}
+	var captions := {"elf": "Навыки строителя", "troll": "Навыки тролля", "champion": "Навыки героя"}
 	for role: String in sets:
 		for key: String in sets[role]:
 			var skill: Dictionary = sets[role][key]

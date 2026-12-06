@@ -9,6 +9,15 @@ var position: Vector2
 var previous_position: Vector2
 var path: Array[Vector2i] = []
 var blocked_ticks := 0
+var march_target := Vector2.INF
+var march_interrupted := false
+var is_builder := false
+var is_woodcutter := false
+
+
+func set_march(target := Vector2.INF) -> void:
+	march_target = target
+	march_interrupted = false
 
 
 func center(cell: Vector2i) -> Vector2:

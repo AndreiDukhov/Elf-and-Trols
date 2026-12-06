@@ -75,6 +75,7 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 		"hire_infantry", "hire_wolf":
 			var wolf := action == "hire_wolf"
 			var rules: Dictionary = state.content["military"]["wolves" if wolf else "infantry"]
+			duration = state._ticks(float(rules["seconds"]))
 			if wolf:
 				if kind != "hunter_camp" or not state.hunt_started():
 					return {"error": "Наём волков доступен в крепости после начала охоты"}
@@ -86,9 +87,9 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 				if level < int(key):
 					return {"error": "Казарма · нужен уровень %d" % int(key)}
 				price = state._price(tier)
+				duration = state._ticks(float(tier.get("seconds", rules["seconds"])))
 			if state.army_count(owner, action, projected) >= int(rules["limit"]):
 				return {"error": "Лимит отряда: %d" % rules["limit"]}
-			duration = state._ticks(float(rules["seconds"]))
 		"hire_champion":
 			if kind != "barracks" or level < 3:
 				return {"error": "Казарма · нужен уровень 3"}
@@ -131,7 +132,7 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 		"elf_purchase":
 			var item: Dictionary = state.content["elf_supplies"].get(key, {})
 			if kind != "elf_shop" or item.is_empty():
-				return {"error": "Выбери лавку эльфов"}
+				return {"error": "Выбери лавку людей"}
 			if not state.elf_bag_has_space(owner, projected):
 				return {"error": "Инвентарь заполнен"}
 			duration = 0

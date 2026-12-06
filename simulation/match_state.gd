@@ -8,7 +8,7 @@ const Development = preload("res://simulation/development.gd")
 const EngineerCompany = preload("res://simulation/engineer_company.gd")
 const Warband = preload("res://simulation/warband.gd")
 const HunterSight = preload("res://simulation/hunter_sight.gd")
-const UNIT_ORDERS := ["move_to", "attack", "gather_wood", "repair", "visit_shop", "cast",
+const UNIT_ORDERS := ["move_to", "attack_move", "attack", "gather_wood", "repair", "visit_shop", "cast",
 	"build_structure", "place_wall", "remove_wall", "build_tower", "build_gate", "build_camp"]
 const ELF_BAG_SLOTS := 6
 const RALLY_BUILDINGS := ["barracks", "repair", "mill", "hunter_camp"]
@@ -78,6 +78,7 @@ var warband := Warband.new()
 var hunter_sight := HunterSight.new()
 var _sight_position := Vector2.INF
 var hunter_camp := Vector2i(-1, -1)
+var next_goblin_wave_tick := 0
 var disconnected: Dictionary = {}
 var _forest_changed: bool = false
 var biome: String
@@ -145,6 +146,7 @@ func _add_unit(player_id: int, kind: String, spawn: Vector2i) -> void:
 	var definition: Dictionary = content["units"][kind]
 	var unit := Unit.new()
 	unit.definition = definition
+	unit.is_builder = kind == "builder"
 	unit.size = int(definition["size"])
 	unit.speed = float(definition["speed"])
 	unit.health = float(definition["health"])
@@ -198,6 +200,10 @@ func apply_command(player_id: int, command: Dictionary) -> bool:
 	if action in BUILDING_ORDERS:
 		var cell: Variant = command.get("cell")
 		return cell is Vector2i and _queue_building_order(player_id, building_anchor(cell), command)
+	if action == "attack_move":
+		var point: Variant = command.get("target")
+		if player_id != 2 or not point is Vector2 or not point.is_finite() or not Rect2(0, 0, size, size).has_point(point):
+			return false
 	if command.get("queued") == true and action in UNIT_ORDERS:
 		if player_id == 2 and not hunt_started():
 			return false
@@ -237,7 +243,7 @@ func _step_queued_orders() -> void:
 		if player_id == 2:
 			var commanded_attack: bool = not hunter_attack.is_empty() and not hunter_attack.get("automatic", false)
 			var commanded_swing: bool = tick < _swing_end and not _swing_order.is_empty() and not _swing_order.get("automatic", false)
-			if commanded_attack or commanded_swing:
+			if unit.march_target.is_finite() or commanded_attack or commanded_swing:
 				continue
 		if not warband.champions.get(player_id, {}).get("order", {}).is_empty():
 			continue
@@ -261,15 +267,16 @@ func _apply_order(player_id: int, command: Dictionary) -> bool:
 	if player_id == 2 and not hunt_started() and action not in ["spend_stat", "learn", "cancel_move"]:
 		return false
 	match action:
-		"move_to":
+		"move_to", "attack_move":
 			var target: Variant = command.get("target")
 			if not target is Vector2 or not target.is_finite():
 				return false
 			if not Rect2(Vector2.ZERO, Vector2(size, size)).has_point(target):
 				return false
 			if player_id == 2:
-				if not _scout_to(unit, target):
+				if not _scout_to(unit, target, action == "attack_move"):
 					return false
+				unit.set_march(target if action == "attack_move" else Vector2.INF)
 				hunter_attack.clear()
 				_swing_order.clear()
 			elif not _move_to(unit, target):
@@ -295,6 +302,9 @@ func _apply_order(player_id: int, command: Dictionary) -> bool:
 			return target is Vector2 and engineers.move(self, player_id, id, target)
 		"set_rally":
 			return _set_rally(player_id, command)
+		"summon_goblins":
+			var cell: Variant = command.get("cell")
+			return player_id == 2 and cell == hunter_camp and _summon_goblins()
 		"clear_building_queue":
 			var cell: Variant = command.get("cell")
 			return cell is Vector2i and _clear_building_queue(player_id, building_anchor(cell))
@@ -310,7 +320,8 @@ func _apply_order(player_id: int, command: Dictionary) -> bool:
 				return false
 			return _use_item(unit, slot) if player_id == 2 else _use_elf_supply(player_id, slot)
 		"craft":
-			return player_id == 2 and _craft(unit, str(command.get("item", "")))
+			var slot: Variant = command.get("slot", -1)
+			return player_id == 2 and slot is int and _craft(unit, str(command.get("item", "")), slot)
 		"repair":
 			var cell: Variant = command.get("cell")
 			return player_id != 2 and cell is Vector2i and _base_action(player_id, action, cell, str(command.get("key", "")))
@@ -318,7 +329,19 @@ func _apply_order(player_id: int, command: Dictionary) -> bool:
 			var point: Variant = command.get("target")
 			return point is Vector2 and point.is_finite() and Rect2(0, 0, size, size).has_point(point) and _add_ping(player_id, point)
 		"attack":
-			return _order_hunter_attack(command) if player_id == 2 else warband.order_champion(self, player_id, command)
+			if player_id != 2:
+				return warband.order_champion(self, player_id, command)
+			if not _order_hunter_attack(command):
+				return false
+			unit.set_march()
+			return true
+		"demolish_building":
+			var cell: Variant = command.get("cell")
+			if not cell is Vector2i or building_at(cell).get("owner") != player_id:
+				return false
+			_remove_building(building_anchor(cell))
+			_rebuild_routes()
+			return true
 		"group_order":
 			return warband.group_order(self, player_id, command)
 		"visit_shop":
@@ -345,6 +368,7 @@ func _apply_order(player_id: int, command: Dictionary) -> bool:
 			var cell: Variant = command.get("cell")
 			return cell is Vector2i and _toggle_gate(player_id, cell)
 		"cancel_move":
+			unit.set_march()
 			warband.clear_champion_order(player_id)
 			_cancel_construction(player_id)
 			gathering.erase(player_id)
@@ -366,10 +390,10 @@ func _move_to(unit: Unit, target: Vector2) -> bool:
 	return _route_move(unit, target, grid, false)
 
 
-func _scout_to(hunter: Unit, target: Vector2) -> bool:
+func _scout_to(hunter: Unit, target: Vector2, approach_blocked: bool = false) -> bool:
 	var known_grid := _make_grid(hunter.size, true)
 	var into_fog := not hunter_can_see(target)
-	if not _route_move(hunter, target, known_grid, into_fog):
+	if not _route_move(hunter, target, known_grid, into_fog or approach_blocked):
 		return false
 	_hunter_scouting = not hunter.path.is_empty()
 	return true
@@ -486,9 +510,13 @@ func _live_units() -> Array[Unit]:
 
 func _occupied_by_units(area: Rect2i, unit: Unit, crowd: Array[Unit]) -> bool:
 	for other: Unit in crowd:
-		if other != unit and other.travel_footprint().intersects(area):
+		if not _units_pass_each_other(unit, other) and other.travel_footprint().intersects(area):
 			return true
 	return false
+
+
+func _units_pass_each_other(unit: Unit, other: Unit) -> bool:
+	return other == unit or (unit.is_woodcutter and other.is_builder) or (other.is_woodcutter and unit.is_builder)
 
 
 func supports_rally(building: Dictionary) -> bool:
@@ -504,6 +532,43 @@ func _set_rally(player: int, command: Dictionary) -> bool:
 	if building.get("owner") != player or not supports_rally(building):
 		return false
 	building["rally"] = point
+	if player == 2 and _rally_on_hill(point):
+		warband.retarget_raids(self, point)
+	return true
+
+
+func _rally_on_hill(point: Variant) -> bool:
+	if not point is Vector2:
+		return false
+	var region := terrain.region_at(point)
+	return region >= 0 and region % 2 == 1
+
+
+func goblin_wave_remaining() -> int:
+	return maxi(0, next_goblin_wave_tick - tick)
+
+
+func goblin_wave_error() -> String:
+	var rules: Dictionary = content["military"]["goblins"]
+	var camp: Dictionary = buildings.get(hunter_camp, {})
+	if int(camp.get("level", 0)) < int(rules["unlock_level"]):
+		return "Нужна крепость Т%d" % int(rules["unlock_level"])
+	if not hunt_started():
+		return "Доступно после начала охоты"
+	if goblin_wave_remaining() > 0:
+		return "Следующая волна через %d с" % ceili(float(goblin_wave_remaining()) / ticks_per_second)
+	if not _rally_on_hill(camp.get("rally")):
+		return "Поставь точку сбора крепости на вершине холма."
+	return ""
+
+
+func _summon_goblins() -> bool:
+	if not goblin_wave_error().is_empty():
+		return false
+	if not warband.spawn_raid(self, hunter_camp, buildings[hunter_camp]):
+		return false
+	next_goblin_wave_tick = tick + _ticks(float(content["military"]["goblins"]["cooldown"]))
+	_refresh_hunter_sight()
 	return true
 
 
@@ -522,7 +587,7 @@ func _route_with_clearance(unit: Unit, point: Vector2, scouting: bool) -> bool:
 	var reserved: Array[Rect2i] = []
 	var temporary_blocks: Array[Vector2i] = []
 	for other: Unit in _live_units():
-		if other == unit:
+		if _units_pass_each_other(unit, other):
 			continue
 		var area := other.travel_footprint()
 		for y: int in range(area.position.y, area.end.y):
@@ -621,12 +686,12 @@ func build_error(player_id: int, action: String, cell: Vector2i, turns: int = 0,
 			return ""
 		return "Выбери своё сооружение"
 	if not planned and construction.has(player_id):
-		return "Эльф уже строит"
+		return "Строитель уже строит"
 	var kind := build_kind(action)
 	if kind.is_empty():
 		return "Неизвестная постройка"
 	if kind == "camp" and _camp_exists(player_id):
-		return "У эльфа уже есть лагерь"
+		return "У строителя уже есть лагерь"
 	var definition: Dictionary = content["buildings"][kind]
 	if tech_level(player_id) < int(definition.get("tech", 0)):
 		return "Требуется ратуша уровня %d" % int(definition["tech"])
@@ -1331,6 +1396,7 @@ func _visit_shop(hunter: Unit, shop: String) -> bool:
 	_hunter_scouting = false
 	hunter_attack.clear()
 	_swing_order.clear()
+	hunter.set_march()
 	_hunter_shop_order = shop
 	return true
 
@@ -1399,11 +1465,23 @@ func item_can_sell(slot: int) -> bool:
 func _sell_item(hunter: Unit, slot: int) -> bool:
 	if not item_can_sell(slot):
 		return false
-	var definition: Dictionary = content["items"][hunter_inventory[slot]]
+	var refund := item_sell_value(hunter_inventory[slot])
 	hunter_inventory[slot] = ""
-	gold[2] += floori(float(definition["cost"]) * float(hunter_outpost["sell_fraction"]))
+	gold[2] += refund
 	_refresh_equipment(hunter)
 	return true
+
+
+func item_sell_value(item: String) -> int:
+	return floori(_item_total_cost(item) * float(hunter_outpost["sell_fraction"]))
+
+
+func _item_total_cost(item: String) -> int:
+	var definition: Dictionary = content["items"][item]
+	var total := int(definition["cost"])
+	for component: String in definition.get("recipe", []):
+		total += _item_total_cost(component)
+	return total
 
 
 func hunter_max_health() -> float:
@@ -1547,25 +1625,33 @@ func _step_hunter() -> void:
 	if not hunt_started() or hunter.health <= 0.0 or hunter.has_effect("stun", tick):
 		return
 	var reach := float(hunter.definition["attack_range"])
-	if hunter.has_effect("shadow", tick) and hunter_attack.get("automatic", false):
+	var marching := hunter.march_target.is_finite()
+	if not marching and hunter.has_effect("shadow", tick) and hunter_attack.get("automatic", false):
 		hunter_attack.clear()
 		_swing_order.clear()
 	if hunter_attack.is_empty():
-		if not hunter.path.is_empty() or unit_orders.has(2) or not _hunter_shop_order.is_empty():
+		if marching and hunter.march_interrupted:
+			_scout_to(hunter, hunter.march_target, true)
+			hunter.march_interrupted = false
+		if not marching and (not hunter.path.is_empty() or unit_orders.has(2) or not _hunter_shop_order.is_empty() or hunter.has_effect("shadow", tick)):
 			return
-		if hunter.has_effect("shadow", tick) or tick < maxi(_swing_end, _next_hunter_scan):
+		if tick < maxi(_swing_end, _next_hunter_scan):
 			return
 		_next_hunter_scan = tick + _ticks(0.15)
-		hunter_attack = _find_hunter_auto_target(hunter, reach)
-		if hunter_attack.is_empty():
+		var enemy := _find_hunter_auto_target(hunter, maxf(5.0, reach) if marching else reach)
+		if enemy.is_empty() or (marching and not _order_hunter_attack(enemy)):
+			if marching and hunter.path.is_empty():
+				hunter.set_march()
 			return
+		hunter_attack = enemy
 		hunter_attack["automatic"] = true
+		hunter.march_interrupted = marching
 	var area := _attack_area(hunter_attack)
 	if not area.has_area() or not combat_target_visible(2, hunter_attack):
 		hunter_attack.clear()
 		return
 	if _distance_to_area(hunter.position, area) > reach * reach or not _can_strike_height(hunter.position, area):
-		if hunter_attack.get("automatic", false) or (hunter.path.is_empty() and not _approach_target(hunter, area, reach)):
+		if (hunter_attack.get("automatic", false) and (not marching or _distance_to_area(hunter.position, area) > 49.0)) or (hunter.path.is_empty() and not _approach_target(hunter, area, reach)):
 			hunter_attack.clear()
 		return
 	if not hunter.path.is_empty():
@@ -1666,7 +1752,8 @@ func _hit_crew_member(id: int, damage: float, attacker: int = 2) -> void:
 	var worker: Unit = member.get("unit")
 	if worker == null:
 		return
-	var dealt := minf(worker.health, damage)
+	var armor := float(worker.definition.get("armor", 0.0))
+	var dealt := minf(worker.health, damage * 100.0 / (100.0 + armor))
 	worker.health -= dealt
 	_record_damage("crew:%d" % id, worker.position, int(member["owner"]), dealt)
 	if attacker == 2:
@@ -1829,7 +1916,7 @@ func _refresh_hunter_sight() -> void:
 		sources[-1] = {"position": outpost_center(), "radius": float(hunter_outpost["sight_radius"])}
 	for id: int in warband.fighters:
 		var member: Dictionary = warband.fighters[id]
-		if member["kind"] == "wolf":
+		if int(member["owner"]) == 2:
 			sources[id] = {"position": member["unit"].position, "radius": float(member["unit"].definition["sight"])}
 	hunter_sight.update(terrain, _sight_position, size, float(content["simulation"]["hunter_sight"]), sources)
 
@@ -2095,6 +2182,7 @@ func _use_item(hunter: Unit, slot: int) -> bool:
 			var center := Vector2i(outpost_center())
 			if not _teleport_beside(hunter, Rect2i(center - Vector2i.ONE, Vector2i(2, 2))):
 				return false
+			hunter.set_march()
 			_refresh_hunter_sight()
 			hunter_attack.clear()
 			_swing_order.clear()
@@ -2106,10 +2194,12 @@ func _use_item(hunter: Unit, slot: int) -> bool:
 	return true
 
 
-func craft_error(item: String) -> String:
+func craft_error(item: String, slot: int = -1) -> String:
 	var definition: Dictionary = content["items"].get(item, {})
 	if not definition.has("recipe"):
 		return "Нет рецепта"
+	if slot != -1 and (not inventory_slot_valid(slot) or (not hunter_inventory[slot].is_empty() and hunter_inventory[slot] not in definition["recipe"])):
+		return "Выбери пустую ячейку или один из компонентов"
 	if not shop_in_range(definition["shop"]):
 		return "Подойди к лавке"
 	var level := shop_unlock_level(item_tier(definition))
@@ -2125,12 +2215,12 @@ func craft_error(item: String) -> String:
 	return ""
 
 
-func _craft(hunter: Unit, item: String) -> bool:
-	if not craft_error(item).is_empty():
+func _craft(hunter: Unit, item: String, slot: int = -1) -> bool:
+	if not craft_error(item, slot).is_empty():
 		return false
 	var definition: Dictionary = content["items"][item]
 	var recipe: Array = definition["recipe"]
-	var first := hunter_inventory.find(recipe[0])
+	var first := hunter_inventory.find(recipe[0]) if slot == -1 else slot
 	var old_cap := hunter_max_health()
 	for key: String in recipe:
 		hunter_inventory[hunter_inventory.find(key)] = ""
@@ -2528,6 +2618,7 @@ func _cast(player_id: int, key: String, command: Dictionary) -> bool:
 				else:
 					return false
 		"shadow":
+			unit.set_march()
 			hunter_attack.clear()
 			_swing_order.clear()
 			unit.apply_effect(key, 1.0, tick + duration)
@@ -2605,7 +2696,7 @@ func _place_hunter_camp() -> Vector2i:
 
 
 func army_count(owner: int, action: String, include_orders: bool = false) -> int:
-	var count := warband.count(owner)
+	var count := warband.count(owner, "wolf" if action == "hire_wolf" else "infantry")
 	if not include_orders:
 		return count
 	for job: Dictionary in upgrades.values():

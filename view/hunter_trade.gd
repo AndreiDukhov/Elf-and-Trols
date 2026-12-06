@@ -3,6 +3,7 @@ extends PanelContainer
 const MatchState = preload("res://simulation/match_state.gd")
 const ArtifactSlot = preload("res://view/artifact_slot.gd")
 const StoneSkin := preload("res://view/stone_skin.gd")
+const WEAPON_CATEGORIES := {"damage": "Урон", "tempo": "Скорость атаки", "critical": "Шанс крита"}
 
 signal notice(text: String)
 signal artifact_drag_started
@@ -11,6 +12,9 @@ var simulation: MatchState
 var sender: Callable
 var selected_shop: String = ""
 var selected_tier: int = 1
+var selected_category := "damage"
+var category_row: HBoxContainer
+var category_buttons: Dictionary = {}
 var tier_buttons: Array[Button] = []
 @onready var shop_panel: PanelContainer = $"../ShopStock"
 var stock_section: VBoxContainer
@@ -39,7 +43,7 @@ func configure(state: MatchState) -> void:
 	stock_section.add_child(shop_title)
 	var tabs := HBoxContainer.new()
 	stock_section.add_child(tabs)
-	for tier: int in range(1, 4):
+	for tier: int in range(1, simulation.hunter_outpost["tier_levels"].size() + 1):
 		var tab := Button.new()
 		tab.text = "Т%d" % tier
 		tab.focus_mode = Control.FOCUS_NONE
@@ -48,6 +52,18 @@ func configure(state: MatchState) -> void:
 		tab.pressed.connect(_select_tier.bind(tier))
 		tabs.add_child(tab)
 		tier_buttons.append(tab)
+	category_row = HBoxContainer.new()
+	stock_section.add_child(category_row)
+	for category: String in WEAPON_CATEGORIES:
+		var tab := Button.new()
+		tab.text = WEAPON_CATEGORIES[category]
+		tab.toggle_mode = true
+		tab.focus_mode = Control.FOCUS_NONE
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.pressed.connect(_select_category.bind(category))
+		category_row.add_child(tab)
+		category_buttons[category] = tab
+	category_row.hide()
 	shop_hint = _label("", 13, Color("#b3c0c5"))
 	stock_section.add_child(shop_hint)
 	stock = GridContainer.new()
@@ -60,9 +76,11 @@ func configure(state: MatchState) -> void:
 	shop_panel.hide()
 
 	bag_title = _label("Артефакты", 13, Color("#dce6e6"))
+	StoneSkin.title(bag_title)
 	layout.add_child(bag_title)
 	var slots := GridContainer.new()
 	slots.columns = 4
+	slots.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	slots.add_theme_constant_override("h_separation", 3)
 	slots.add_theme_constant_override("v_separation", 3)
 	layout.add_child(slots)
@@ -76,6 +94,8 @@ func configure(state: MatchState) -> void:
 		slot.pressed.connect(_consume.bind(index))
 		slots.add_child(slot)
 		slot.custom_minimum_size = Vector2(36, 36)
+		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		bag_slots.append(slot)
 
 
@@ -88,7 +108,15 @@ func open_shop(shop: String) -> void:
 	shop_title.modulate = Color(definition["color"])
 	stock_section.show()
 	shop_panel.show()
+	selected_category = "damage"
 	_select_tier(1)
+
+
+func _select_category(category: String) -> void:
+	if selected_shop != "attack" or not WEAPON_CATEGORIES.has(category):
+		return
+	selected_category = category
+	_select_tier(selected_tier)
 
 
 func _select_tier(tier: int) -> void:
@@ -99,6 +127,9 @@ func _select_tier(tier: int) -> void:
 		var tab := tier_buttons[i]
 		tab.set_pressed_no_signal(i + 1 == tier)
 		tab.tooltip_text = "Т%d · с уровня %d" % [i + 1, simulation.shop_unlock_level(i + 1)]
+	category_row.visible = selected_shop == "attack"
+	for category: String in category_buttons:
+		category_buttons[category].set_pressed_no_signal(category == selected_category)
 	for child: Node in stock.get_children():
 		stock.remove_child(child)
 		child.queue_free()
@@ -106,6 +137,8 @@ func _select_tier(tier: int) -> void:
 	for item: String in simulation.content["items"]:
 		var definition: Dictionary = simulation.content["items"][item]
 		if definition["shop"] != selected_shop or simulation.item_tier(definition) != selected_tier:
+			continue
+		if selected_shop == "attack" and definition.get("category") != selected_category:
 			continue
 		var slot := ArtifactSlot.new()
 		slot.drag_started.connect(artifact_drag_started.emit)
@@ -138,20 +171,22 @@ func refresh(enabled: bool) -> void:
 		var hint := "Свободный слот"
 		if not item.is_empty():
 			occupied += 1
-			hint = _description(definition) + "\n%s — продать у любой лавки тролля" % bindings.binding_label("sell_item")
+			hint = _description(definition) + "\n%s — продать за %d зол. у любой лавки" % [bindings.binding_label("sell_item"), simulation.item_sell_value(item)]
 			if definition.has("consume"):
 				hint += "\n%s — использовать" % bindings.binding_label("item_%d" % index)
-		bag_slots[index].render(item, _tint(definition), "", hint, false)
+		bag_slots[index].render(item, _tint(definition), "", hint, false, simulation.item_tier(definition))
 	var title := "Артефакты   %d / %d" % [occupied, bag_slots.size()]
 	if bag_title.text != title:
 		bag_title.text = title
 	if selected_shop.is_empty():
 		return
-	var help := "Перетащи артефакт в свободный слот"
+	var help := "Нажми на предмет или перенеси его в сумку"
+	if selected_tier == 5:
+		help = "Реликвии · два компонента и золото за ковку"
 	var required_level := simulation.shop_unlock_level(selected_tier)
 	if simulation.hero.level < required_level:
 		help = "Откроется на уровне %d" % required_level
-	elif occupied == bag_slots.size():
+	elif occupied == bag_slots.size() and selected_tier != 5:
 		help = "Сумка заполнена"
 	if shop_hint.text != help:
 		shop_hint.text = help
@@ -165,9 +200,7 @@ func refresh(enabled: bool) -> void:
 			hint += "
 " + reason
 		var price := "В сумке" if simulation.hunter_inventory.has(item) and not definition.has("consume") else "%d зол." % int(definition["cost"])
-		if recipe and not simulation.hunter_inventory.has(item):
-			price = "Собрать"
-		slot.render(item, _tint(definition), price, hint, not reason.is_empty())
+		slot.render(item, _tint(definition), price, hint, not reason.is_empty(), simulation.item_tier(definition))
 
 
 func _buy(item: String) -> void:
@@ -180,14 +213,17 @@ func _buy(item: String) -> void:
 func _can_drop(source: Dictionary, target: int) -> bool:
 	if source.has("item"):
 		var key: Variant = source["item"]
-		return key is String and stock_slots.has(key) and simulation.item_buy_error(key, target).is_empty()
+		if not key is String or not stock_slots.has(key):
+			return false
+		return simulation.craft_error(key, target).is_empty() if simulation.content["items"][key].has("recipe") else simulation.item_buy_error(key, target).is_empty()
 	var from_slot: Variant = source.get("from")
 	return from_slot is int and simulation.inventory_slot_valid(from_slot) and not simulation.hunter_inventory[from_slot].is_empty()
 
 
 func _drop(source: Dictionary, target: int) -> void:
 	if source.has("item"):
-		if sender.call({"type": "buy_item", "item": source["item"], "slot": target}):
+		var action := "craft" if simulation.content["items"][source["item"]].has("recipe") else "buy_item"
+		if sender.call({"type": action, "item": source["item"], "slot": target}):
 			notice.emit("Артефакт добавлен в сумку")
 	else:
 		sender.call({"type": "move_item", "from": source["from"], "to": target})
@@ -210,7 +246,11 @@ func _tint(definition: Dictionary) -> Color:
 	if definition.is_empty():
 		return Color("#b9c6ca")
 	var color := Color(simulation.hunter_outpost["shops"][definition["shop"]]["color"])
-	return color.lerp(Color("#f2c978"), (simulation.item_tier(definition) - 1) * 0.23)
+	if definition.get("category") == "tempo":
+		color = Color("#d0a661")
+	elif definition.get("category") == "critical":
+		color = Color("#e66c78")
+	return color.lerp(Color("#f2c978"), (simulation.item_tier(definition) - 1) * 0.18)
 
 
 func _description(definition: Dictionary) -> String:
@@ -218,10 +258,11 @@ func _description(definition: Dictionary) -> String:
 	if definition.has("consume"):
 		text += "\nРасходник   ·   ЛКМ в сумке — использовать"
 	if definition.has("recipe"):
-		var names := PackedStringArray()
 		for component: String in definition["recipe"]:
-			names.append(simulation.content["items"][component]["name"])
-		text += "\nРецепт: " + " + ".join(names)
+			var part: Dictionary = simulation.content["items"][component]
+			var status := "в сумке" if simulation.hunter_inventory.has(component) else "нужен"
+			text += "\n%s · Т%d · %s" % [part["name"], simulation.item_tier(part), status]
+		text += "\nКовка · %d зол. Нажми на рецепт для сборки." % int(definition["cost"])
 	if definition.has("quality"):
 		text += "\nКачество %d" % int(definition["quality"])
 	if definition.has("damage_bonus"):
@@ -249,7 +290,7 @@ func _description(definition: Dictionary) -> String:
 	if definition.has("critical"):
 		text += "\n%d%% шанс критического удара" % roundi(float(definition["critical"]) * 100.0)
 	if definition.has("lifesteal"):
-		text += "\n%d%% вампиризма против эльфов" % roundi(float(definition["lifesteal"]) * 100.0)
+		text += "\n%d%% вампиризма против людей" % roundi(float(definition["lifesteal"]) * 100.0)
 	if definition.has("magic_resist"):
 		text += "\n%d%% сопротивления магии" % roundi(float(definition["magic_resist"]) * 100.0)
 	if definition.has("slow_resist"):

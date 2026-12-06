@@ -83,6 +83,7 @@ func spawn(state, cell: Vector2i, rank: String) -> bool:
 	var unit: Unit = state.spawn_crew_unit(cell, float(rules["worker_speed"]), float(rules["worker_health"]))
 	if unit == null:
 		return false
+	unit.is_woodcutter = true
 	workers[_next_id] = {"unit": unit, "mill": cell, "owner": state.buildings[cell]["owner"],
 		"tier": int(rank), "capacity": int(tier["load"]), "chop_rate": int(tier["chop_per_second"]),
 		"tree": NONE, "load": 0, "progress": 0, "retry": 0, "scan": 0, "returning": false}

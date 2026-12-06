@@ -31,7 +31,7 @@ func _ready() -> void:
 	panel.add_child(content)
 
 	var title := Label.new()
-	title.text = "Внешность эльфа"
+	title.text = "Внешность строителя"
 	title.add_theme_font_size_override("font_size", 28)
 	StoneSkin.title(title)
 	content.add_child(title)

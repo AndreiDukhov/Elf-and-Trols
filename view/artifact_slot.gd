@@ -8,6 +8,7 @@ signal sell_requested(slot: int)
 
 var item: String = ""
 var slot: int = -1
+var tier := 1
 var accent: Color = Color.WHITE
 var can_drop: Callable
 var icon_view: ArtifactIcon
@@ -32,11 +33,12 @@ func _ready() -> void:
 	_apply_style()
 
 
-func render(key: String, tint: Color, label: String, hint: String, locked: bool) -> void:
-	if key != item or tint != accent or label != caption.text:
+func render(key: String, tint: Color, label: String, hint: String, locked: bool, rank: int = 1) -> void:
+	if key != item or tint != accent or label != caption.text or tier != rank:
+		tier = rank
 		item = key
 		accent = tint
-		icon_view.configure(item, accent)
+		icon_view.configure(item, accent, tier)
 		icon_view.offset_bottom = -17 if not label.is_empty() else 0
 		caption.text = label
 		_apply_style()
@@ -75,7 +77,7 @@ func _get_drag_data(_position: Vector2) -> Variant:
 	var preview := ArtifactIcon.new()
 	preview.custom_minimum_size = Vector2(50, 50)
 	preview.size = Vector2(50, 50)
-	preview.configure(item, accent)
+	preview.configure(item, accent, tier)
 	set_drag_preview(preview)
 	drag_started.emit()
 	if slot < 0:

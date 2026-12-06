@@ -136,9 +136,9 @@ func _presentation(content: Dictionary, job: Dictionary) -> Array:
 		"hire_engineer":
 			return [content["engineers"]["tiers"][key]["name"], "hammer", key]
 		"hire_woodcutter":
-			return [content["forestry"]["tiers"][key]["name"], "tree", key]
+			return [content["forestry"]["tiers"][key]["name"], RtsIcon.crew_portrait("woodcutter", int(key)), key]
 		"hire_infantry":
-			return [content["military"]["infantry"]["tiers"][key]["name"], "helmet", key]
+			return [content["military"]["infantry"]["tiers"][key]["name"], RtsIcon.crew_portrait("infantry", int(key)), key]
 		"hire_wolf":
 			return [content["military"]["wolves"]["name"], "paw", ""]
 		"hire_champion":

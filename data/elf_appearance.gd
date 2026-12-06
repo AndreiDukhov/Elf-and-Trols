@@ -1,7 +1,7 @@
 extends RefCounted
 
 const OPTIONS := {
-	"skin": ["Тёплый", "Фарфоровый", "Бронзовый", "Лунный", "Тёмный"],
+	"skin": ["Тёплый", "Фарфоровый", "Бронзовый", "Оливковый", "Тёмный"],
 	"eyes": ["Янтарные", "Изумрудные", "Голубые", "Лиловые", "Серые"],
 	"outfit": ["Туника путника", "Лесной жилет", "Парадный камзол"],
 	"cloth": ["Оливковый", "Бордовый", "Индиго", "Охра", "Угольный", "Льняной"],
@@ -17,7 +17,7 @@ const LABELS := {
 }
 
 const COLORS := {
-	"skin": [Color("#d8b293"), Color("#f0cbb2"), Color("#ab7552"), Color("#9297bc"), Color("#704b42")],
+	"skin": [Color("#d8b293"), Color("#f0cbb2"), Color("#ab7552"), Color("#b59976"), Color("#704b42")],
 	"eyes": [Color("#d9a64a"), Color("#44b480"), Color("#68c3fa"), Color("#c38be8"), Color("#8a9ca9")],
 	"cloth": [Color("#657954"), Color("#873b4c"), Color("#3d527c"), Color("#9b7342"), Color("#45464a"), Color("#b0a18a")],
 	"cape_color": [Color("#75dd9d"), Color("#427f88"), Color("#98435b"), Color("#a5adb0"), Color("#36373c")],

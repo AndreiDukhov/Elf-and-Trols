@@ -1,7 +1,36 @@
 extends Control
 
+const PORTRAITS := preload("res://view/commander_portraits.png")
+
+const ROSTER := preload("res://view/roster_resources.png")
+const RESOURCES := {
+	"resource_gold": preload("res://view/art/gold.png"),
+	"resource_wood": preload("res://view/art/wood.png"),
+	"resource_crystals": preload("res://view/art/crystals.png"),
+}
+const TILES := {
+	"woodcutter": Vector2i(0, 0), "master_woodcutter": Vector2i(1, 0),
+	"infantry_1": Vector2i(2, 0), "infantry_2": Vector2i(0, 1),
+	"infantry_3": Vector2i(1, 1), "infantry_4": Vector2i(2, 1),
+}
+
 var mark: String = ""
 var framed: bool = false
+
+
+func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+
+
+static func crew_portrait(kind: String, tier: int) -> String:
+	match kind:
+		"woodcutter":
+			return "master_woodcutter" if tier >= 3 else "woodcutter"
+		"infantry":
+			return "infantry_%d" % clampi(tier, 1, 4)
+		"wolf":
+			return "wolf"
+	return "stat:regen"
 
 
 func show_mark(key: String) -> void:
@@ -13,11 +42,21 @@ func show_mark(key: String) -> void:
 func _draw() -> void:
 	var scale_factor := minf(size.x, size.y) / 48.0
 	draw_set_transform((size - Vector2.ONE * scale_factor * 48.0) * 0.5, 0.0, Vector2.ONE * scale_factor)
+	if RESOURCES.has(mark):
+		draw_texture_rect(RESOURCES[mark], Rect2(0, 0, 48, 48), false)
+		return
 	if framed:
 		draw_rect(Rect2(0, 0, 48, 48), Color("#1a292d"))
 		draw_circle(Vector2(24, 24), 19, Color("#263b3d"), true, -1, true)
 		draw_rect(Rect2(0.5, 0.5, 47, 47), Color("#4e6867"), false, 1.0)
 	if mark.is_empty():
+		return
+	if TILES.has(mark):
+		var tile_size := ROSTER.get_size() / 3.0
+		var source := Rect2(Vector2(TILES[mark]) * tile_size, tile_size)
+		draw_texture_rect_region(ROSTER, Rect2(1, 1, 46, 46), source.grow(-2.0))
+		if framed:
+			draw_rect(Rect2(1, 1, 46, 46), Color("#99764d"), false, 1.0)
 		return
 	if mark.begins_with("stat:"):
 		_draw_stat(mark.trim_prefix("stat:"))
@@ -31,19 +70,26 @@ func _draw() -> void:
 	var ink := Color("#25383b")
 	match mark:
 		"elf", "hunter":
-			var face := Color("#e5c398") if mark == "elf" else Color("#c68861")
-			var cloth := leaf if mark == "elf" else Color("#bc7759")
-			_poly([Vector2(7, 42), Vector2(9, 34), Vector2(18, 28), Vector2(30, 28), Vector2(40, 34), Vector2(42, 42)], cloth.darkened(0.27))
-			_poly([Vector2(14, 15), Vector2(21, 10), Vector2(31, 12), Vector2(34, 19), Vector2(32, 29), Vector2(24, 36), Vector2(16, 30)], face)
-			if mark == "elf":
-				_poly([Vector2(16, 20), Vector2(6, 14), Vector2(12, 27), Vector2(17, 27)], face.darkened(0.12))
-				_poly([Vector2(32, 20), Vector2(42, 14), Vector2(36, 27), Vector2(31, 27)], face.darkened(0.12))
-			else:
-				_poly([Vector2(15, 29), Vector2(14, 23), Vector2(21, 30)], stone)
-				_poly([Vector2(34, 29), Vector2(35, 23), Vector2(28, 30)], stone)
-			_poly([Vector2(12, 17), Vector2(13, 10), Vector2(23, 6), Vector2(33, 9), Vector2(36, 17), Vector2(24, 15)], cloth)
-			_line(Vector2(17, 23), Vector2(21, 23), ink)
-			_line(Vector2(27, 23), Vector2(31, 23), ink)
+			var half := PORTRAITS.get_width() * 0.5
+			draw_texture_rect_region(PORTRAITS, Rect2(2, 2, 44, 44), Rect2(half if mark == "hunter" else 0.0, 0, half, PORTRAITS.get_height()))
+			draw_rect(Rect2(1, 1, 46, 46), warm.darkened(0.35), false, 1.0)
+		"move_order":
+			var arrow := Color("#a5c684")
+			_poly([Vector2(7, 37), Vector2(24, 20), Vector2(16, 15), Vector2(40, 8), Vector2(34, 33), Vector2(28, 26), Vector2(13, 42)], arrow)
+			_line(Vector2(12, 35), Vector2(34, 14), arrow.lightened(0.36))
+		"attack_move":
+			_poly([Vector2(14, 33), Vector2(33, 10), Vector2(42, 6), Vector2(39, 18), Vector2(20, 36)], Color("#e38062"))
+			_line(Vector2(17, 33), Vector2(38, 11), Color("#ffdfae"))
+			_line(Vector2(10, 26), Vector2(25, 39), warm)
+			_line(Vector2(9, 41), Vector2(17, 32), warm)
+		"stop_order":
+			_poly([Vector2(12, 29), Vector2(8, 20), Vector2(11, 18), Vector2(17, 23), Vector2(15, 11), Vector2(19, 10), Vector2(21, 20), Vector2(21, 7), Vector2(26, 7), Vector2(27, 20), Vector2(29, 9), Vector2(33, 10), Vector2(32, 22), Vector2(36, 15), Vector2(40, 17), Vector2(36, 31), Vector2(30, 39), Vector2(18, 38)], warm)
+			_line(Vector2(17, 40), Vector2(31, 40), stone)
+		"wolf":
+			_poly([Vector2(8, 9), Vector2(21, 16), Vector2(31, 14), Vector2(40, 7), Vector2(37, 28), Vector2(27, 40), Vector2(21, 40), Vector2(11, 28)], Color("#b2a292"))
+			_line(Vector2(14, 22), Vector2(21, 25), ink)
+			_line(Vector2(34, 22), Vector2(27, 25), ink)
+			draw_circle(Vector2(24, 35), 3, ink)
 		"wall":
 			draw_rect(Rect2(8, 14, 32, 23), stone)
 			for y: int in [21, 30]:
