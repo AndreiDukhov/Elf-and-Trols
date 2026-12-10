@@ -1,0 +1,48 @@
+[gd_scene format=3]
+
+[ext_resource type="Shader" path="res://view/town_hall/fire/chimney_smoke.gdshader" id="1_smoke"]
+[ext_resource type="Texture2D" path="res://view/town_hall/fire/Textures/T_VFX_Smoke_01.tga" id="2_mask"]
+
+[sub_resource type="Curve" id="Curve_spread"]
+max_value = 1.8
+_data = [Vector2(0, 0.42), 0.0, 1.6, 0, 0, Vector2(0.58, 1.32), 1.0, 1.0, 0, 0, Vector2(1, 1.68), 0.6, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="CurveTexture" id="CurveTexture_spread"]
+curve = SubResource("Curve_spread")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_smoke"]
+emission_shape = 1
+emission_sphere_radius = 0.031
+direction = Vector3(0.20, 1, 0.12)
+spread = 13.0
+initial_velocity_min = 0.24
+initial_velocity_max = 0.34
+angular_velocity_min = -9.0
+angular_velocity_max = 9.0
+angle_min = -150.0
+angle_max = 150.0
+gravity = Vector3(0.18, 0.025, 0.08)
+scale_min = 0.64
+scale_max = 0.92
+scale_curve = SubResource("CurveTexture_spread")
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_smoke"]
+shader = ExtResource("1_smoke")
+shader_parameter/smoke_mask = ExtResource("2_mask")
+
+[sub_resource type="QuadMesh" id="QuadMesh_smoke"]
+material = SubResource("ShaderMaterial_smoke")
+size = Vector2(0.37, 0.37)
+
+[node name="ChimneySmoke" type="GPUParticles3D"]
+cast_shadow = 0
+amount = 17
+lifetime = 2.6
+preprocess = 2.6
+fixed_fps = 30
+local_coords = true
+draw_order = 2
+visibility_aabb = AABB(-0.9, -0.3, -0.8, 2.2, 2.2, 2.0)
+process_material = SubResource("ParticleProcessMaterial_smoke")
+draw_pass_1 = SubResource("QuadMesh_smoke")

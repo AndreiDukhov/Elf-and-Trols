@@ -1,8 +1,13 @@
 extends Control
 
-const PORTRAITS := preload("res://view/commander_portraits.png")
+const FactionArt := preload("res://view/faction_art.gd")
 
 const ROSTER := preload("res://view/roster_resources.png")
+const COMPANY := preload("res://view/hud_art/company_portraits.jpg")
+const COMPANY_TILES := {
+	"engineer_1": Vector2i(0, 0), "engineer_2": Vector2i(1, 0), "engineer_3": Vector2i(2, 0),
+	"wolf": Vector2i(0, 1), "goblin_wave": Vector2i(1, 1), "champion": Vector2i(2, 1),
+}
 const RESOURCES := {
 	"resource_gold": preload("res://view/art/gold.png"),
 	"resource_wood": preload("res://view/art/wood.png"),
@@ -14,8 +19,16 @@ const TILES := {
 	"infantry_3": Vector2i(1, 1), "infantry_4": Vector2i(2, 1),
 }
 
+static var _portraits: Dictionary = {}
+
 var mark: String = ""
 var framed: bool = false
+var portrait_window := false
+var artwork: Texture2D:
+	set(value):
+		if artwork != value:
+			artwork = value
+			queue_redraw()
 
 
 func _ready() -> void:
@@ -28,8 +41,10 @@ static func crew_portrait(kind: String, tier: int) -> String:
 			return "master_woodcutter" if tier >= 3 else "woodcutter"
 		"infantry":
 			return "infantry_%d" % clampi(tier, 1, 4)
-		"wolf":
-			return "wolf"
+		"engineer":
+			return "engineer_%d" % clampi(tier, 1, 3)
+		"wolf", "goblin_wave":
+			return kind
 	return "stat:regen"
 
 
@@ -40,6 +55,21 @@ func show_mark(key: String) -> void:
 
 
 func _draw() -> void:
+	if artwork != null:
+		draw_texture_rect(artwork, Rect2(Vector2.ZERO,size), false)
+		return
+	var picture := roster_image(mark)
+	if portrait_window:
+		var window := Rect2(Vector2.ZERO, size)
+		draw_rect(window, Color("#181410"))
+		if mark in ["elf", "hunter"]:
+			draw_texture_rect(FactionArt.PORTRAITS[int(mark == "hunter")], window, false)
+			return
+		if picture != null:
+			var extent := picture.get_size()
+			var crop := window.size * minf(extent.x / size.x, extent.y / size.y)
+			draw_texture_rect_region(picture, window, Rect2((extent - crop) * 0.5, crop))
+			return
 	var scale_factor := minf(size.x, size.y) / 48.0
 	draw_set_transform((size - Vector2.ONE * scale_factor * 48.0) * 0.5, 0.0, Vector2.ONE * scale_factor)
 	if RESOURCES.has(mark):
@@ -51,10 +81,8 @@ func _draw() -> void:
 		draw_rect(Rect2(0.5, 0.5, 47, 47), Color("#4e6867"), false, 1.0)
 	if mark.is_empty():
 		return
-	if TILES.has(mark):
-		var tile_size := ROSTER.get_size() / 3.0
-		var source := Rect2(Vector2(TILES[mark]) * tile_size, tile_size)
-		draw_texture_rect_region(ROSTER, Rect2(1, 1, 46, 46), source.grow(-2.0))
+	if picture != null:
+		draw_texture_rect(picture, Rect2(1, 1, 46, 46), false)
 		if framed:
 			draw_rect(Rect2(1, 1, 46, 46), Color("#99764d"), false, 1.0)
 		return
@@ -70,8 +98,7 @@ func _draw() -> void:
 	var ink := Color("#25383b")
 	match mark:
 		"elf", "hunter":
-			var half := PORTRAITS.get_width() * 0.5
-			draw_texture_rect_region(PORTRAITS, Rect2(2, 2, 44, 44), Rect2(half if mark == "hunter" else 0.0, 0, half, PORTRAITS.get_height()))
+			draw_texture_rect_region(FactionArt.PORTRAITS[int(mark == "hunter")], Rect2(2, 2, 44, 44), Rect2(32,32,180,180))
 			draw_rect(Rect2(1, 1, 46, 46), warm.darkened(0.35), false, 1.0)
 		"move_order":
 			var arrow := Color("#a5c684")
@@ -85,11 +112,6 @@ func _draw() -> void:
 		"stop_order":
 			_poly([Vector2(12, 29), Vector2(8, 20), Vector2(11, 18), Vector2(17, 23), Vector2(15, 11), Vector2(19, 10), Vector2(21, 20), Vector2(21, 7), Vector2(26, 7), Vector2(27, 20), Vector2(29, 9), Vector2(33, 10), Vector2(32, 22), Vector2(36, 15), Vector2(40, 17), Vector2(36, 31), Vector2(30, 39), Vector2(18, 38)], warm)
 			_line(Vector2(17, 40), Vector2(31, 40), stone)
-		"wolf":
-			_poly([Vector2(8, 9), Vector2(21, 16), Vector2(31, 14), Vector2(40, 7), Vector2(37, 28), Vector2(27, 40), Vector2(21, 40), Vector2(11, 28)], Color("#b2a292"))
-			_line(Vector2(14, 22), Vector2(21, 25), ink)
-			_line(Vector2(34, 22), Vector2(27, 25), ink)
-			draw_circle(Vector2(24, 35), 3, ink)
 		"wall":
 			draw_rect(Rect2(8, 14, 32, 23), stone)
 			for y: int in [21, 30]:
@@ -223,6 +245,28 @@ func _line(from: Vector2, to: Vector2, color: Color) -> void:
 func _chevron(y: float, color: Color) -> void:
 	_line(Vector2(13, y + 6), Vector2(24, y - 3), color)
 	_line(Vector2(24, y - 3), Vector2(35, y + 6), color)
+
+
+static func roster_image(key: String) -> AtlasTexture:
+	if _portraits.has(key):
+		return _portraits[key]
+	var sheet: Texture2D
+	var cell: Vector2i
+	if TILES.has(key):
+		sheet = ROSTER
+		cell = TILES[key]
+	elif COMPANY_TILES.has(key):
+		sheet = COMPANY
+		cell = COMPANY_TILES[key]
+	else:
+		return null
+	var side := sheet.get_size().x / 3.0
+	var image := AtlasTexture.new()
+	image.atlas = sheet
+	image.region = Rect2(Vector2(cell) * side, Vector2.ONE * side).grow(-2.0)
+	image.filter_clip = true
+	_portraits[key] = image
+	return image
 
 
 func _draw_ability(key: String) -> void:

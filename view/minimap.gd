@@ -4,10 +4,12 @@ const MatchState = preload("res://simulation/match_state.gd")
 const RtsCamera = preload("res://view/rts_camera.gd")
 const PlayerColors := preload("res://data/player_colors.gd")
 
-const FRAME := Color("#c6a77a")
-const LAND := Color("#52665a")
-const HILL := Color("#899663")
-const RAMP := Color("#aa946d")
+const FRAME := Color("#947342")
+const BIOME_INKS := {
+	"woodland": [Color("#193b32"), Color("#688043"), Color("#ae9365")],
+	"moor": [Color("#393c2c"), Color("#8b814e"), Color("#b09a72")],
+	"alpine": [Color("#344a52"), Color("#a3b8b2"), Color("#a09988")],
+}
 const TROLL := Color("#fa9461")
 
 var simulation: MatchState
@@ -16,6 +18,7 @@ var camera: RtsCamera
 var player: int = 1
 var dragging: bool = false
 var confirm_point: Callable
+var relief: ImageTexture
 var hunter_fog: ImageTexture
 @onready var bindings: Node = get_node("/root/PlayerSettings")
 
@@ -24,6 +27,37 @@ func configure(state: MatchState, map_camera: RtsCamera, colors: Dictionary = {}
 	simulation = state
 	camera = map_camera
 	elf_colors = colors
+	relief = _bake_relief()
+
+
+# The relief is baked once from terrain alone. Actors, trees and fog stay live.
+func _bake_relief() -> ImageTexture:
+	var pixels := simulation.size * 2
+	var image := Image.create_empty(pixels, pixels, false, Image.FORMAT_RGB8)
+	var elevations := PackedFloat32Array()
+	elevations.resize(pixels * pixels)
+	for y in range(pixels):
+		for x in range(pixels):
+			var world := (Vector2(x,y) + Vector2(0.5,0.5)) * 0.5
+			elevations[y*pixels+x] = simulation.terrain.elevation(world)
+	var palette: Array = BIOME_INKS.get(simulation.biome, BIOME_INKS["woodland"])
+	var low: Color = palette[0]
+	var high: Color = palette[1]
+	var trail: Color = palette[2]
+	var noise := FastNoiseLite.new()
+	noise.frequency = 0.083
+	for y in range(pixels):
+		var row := y * pixels
+		var north := maxi(0,y-1) * pixels
+		for x in range(pixels):
+			var h := elevations[row+x]
+			var grade := elevations[north+x] + elevations[row+maxi(0,x-1)] - 2.0*h
+			var color := low.lerp(high,smoothstep(0.25,simulation.terrain.height,h))
+			if simulation.terrain.ramp_cells.has(Vector2i(x >> 1,y >> 1)):
+				color = color.lerp(trail,0.53)
+			var light := clampf(1.0 - grade*0.36 + noise.get_noise_2d(x,y)*0.46,0.56,1.42)
+			image.set_pixel(x,y,Color(color.r*light,color.g*light,color.b*light))
+	return ImageTexture.create_from_image(image)
 
 
 func refresh(active_player: int) -> void:
@@ -35,31 +69,8 @@ func _draw() -> void:
 	if simulation == null:
 		return
 	var area := _area()
-	draw_rect(Rect2(Vector2.ZERO, size), Color("#29242a"))
-	draw_rect(area.grow(3), Color("#655044"))
-	var land := LAND
-	if simulation.biome == "moor":
-		land = Color("#78684b")
-	elif simulation.biome == "alpine":
-		land = Color("#77858b")
-	draw_rect(area, land)
-	for site: Dictionary in simulation.terrain.sites:
-		var hill: Rect2 = Rect2(site["area"])
-		var ramp: Rect2 = Rect2(site["ramp"])
-		var b := float(site["bevel"])
-		var corner := hill.position
-		var far := hill.end
-		var outline := PackedVector2Array([
-			_pixel(corner + Vector2(b, 0)), _pixel(Vector2(far.x - b, corner.y)),
-			_pixel(Vector2(far.x, corner.y + b)), _pixel(far - Vector2(0, b)),
-			_pixel(far - Vector2(b, 0)), _pixel(Vector2(corner.x + b, far.y)),
-			_pixel(Vector2(corner.x, far.y - b)), _pixel(corner + Vector2(0, b))
-		])
-		var plateau := Color("#b4bec0") if simulation.biome == "alpine" else HILL
-		draw_colored_polygon(outline, plateau)
-		outline.append(outline[0])
-		draw_polyline(outline, Color("#283831"), 1.0, true)
-		draw_rect(_map_rect(ramp), RAMP)
+	draw_rect(Rect2(Vector2.ZERO, size), Color("#221b12"))
+	draw_texture_rect(relief, area, false)
 
 	if player != 2:
 		_draw_unexplored()
@@ -133,8 +144,10 @@ func _mark_building(point: Vector2, building: Dictionary, remembered: bool = fal
 		"shop":
 			color = Color(simulation.hunter_outpost["shops"][building["shop"]]["color"])
 		"tree":
-			color = Color("#39594a")
-			width = 2.1
+			var crown := _pixel(point)
+			draw_circle(crown, 2.4, Color("#243934") if remembered else Color("#20382b"), true, -1.0, true)
+			draw_circle(crown - Vector2(0.5,0.7), 1.6, Color("#526459") if remembered else Color("#779257"), true, -1.0, true)
+			return
 		"camp":
 			color = PlayerColors.color(elf_colors.get(building["owner"], ""))
 			width = 4.8
@@ -200,7 +213,7 @@ func _recenter(point: Vector2) -> void:
 
 
 func world_point_at(screen: Vector2) -> Vector2:
-	return _world_point(screen - global_position)
+	return _world_point(get_global_transform_with_canvas().affine_inverse() * screen)
 
 
 func _world_point(point: Vector2) -> Vector2:

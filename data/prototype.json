@@ -90,7 +90,7 @@
     "elf_shop": {"description": "Продаёт строителю зелья и снаряжение для защиты и ремонта.", "name": "Лавка людей", "size": 1, "health": 100, "cost": 60, "wood_cost": 10, "tech": 2, "upgrade_cost_per_level": 30, "upgrade_health": 30, "model": ""},
     "shop": {"name": "Лавка", "size": 1, "model": "res://models/hunter_shop.glb"},
     "tree": {"name": "Дерево", "size": 1, "wood": 30, "regrow_seconds": 12, "model": "res://models/tree.glb"},
-    "camp": {"description": "Даёт золото и открывает новые технологии. Палатка постепенно превращается в крепость. Для улучшений нужны свои ворота.", "name": "Ратуша", "tiers": ["Палатка", "Дом старосты", "Большая ратуша", "Крепость"], "upgrade_requirements": {"2": {"gate": 2}, "3": {"gate": 3}, "4": {"gate": 8}}, "cost": 0, "size": 2, "health": 250, "max_level": 4, "upgrade_health": 100, "income_per_second": 2, "upgrade_cost_per_level": 100, "upgrade_income": 2, "model": ""}
+    "camp": {"description": "Даёт золото и открывает новые технологии. Палатка постепенно превращается в крепость. Для улучшений нужны свои ворота.", "name": "Ратуша", "tiers": ["Палатка", "Деревянный дом", "Дом старосты", "Укреплённая ратуша", "Замок"], "starting_level": 0, "upgrade_requirements": {"1": {"gate": 1}, "2": {"gate": 2}, "3": {"gate": 3}, "4": {"gate": 8}}, "cost": 0, "size": 2, "health": 250, "max_level": 4, "upgrade_health": 100, "income_by_level": [2, 4, 6, 9, 12], "upgrade_cost_per_level": 100, "model": ""}
   },
   "military": {
     "recovery": {"range": 5, "infantry_hp_per_second": 7, "champion_hp_per_second": 12},

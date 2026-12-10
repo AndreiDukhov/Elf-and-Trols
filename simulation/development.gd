@@ -39,9 +39,10 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 			var reason := _requirement_error(state, owner, requirements)
 			if not reason.is_empty():
 				return {"error": reason}
-			var amount := int(definition["upgrade_cost_per_level"]) * level if definition.has("upgrade_cost_per_level") else int(definition["upgrade_cost"])
-			var timber := int(definition.get("upgrade_wood_cost_per_level", 0)) * level
-			var crystals := int(definition.get("upgrade_crystals_per_level", 0)) * level
+			var upgrade_number := level - int(definition.get("starting_level", 1)) + 1
+			var amount := int(definition["upgrade_cost_per_level"]) * upgrade_number if definition.has("upgrade_cost_per_level") else int(definition["upgrade_cost"])
+			var timber := int(definition.get("upgrade_wood_cost_per_level", 0)) * upgrade_number
+			var crystals := int(definition.get("upgrade_crystals_per_level", 0)) * upgrade_number
 			price = {"gold": amount, "wood": timber, "crystals": crystals}
 			job = "upgrade"
 		"research":

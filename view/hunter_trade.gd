@@ -245,16 +245,11 @@ func _sell(slot: int) -> void:
 func _tint(definition: Dictionary) -> Color:
 	if definition.is_empty():
 		return Color("#b9c6ca")
-	var color := Color(simulation.hunter_outpost["shops"][definition["shop"]]["color"])
-	if definition.get("category") == "tempo":
-		color = Color("#d0a661")
-	elif definition.get("category") == "critical":
-		color = Color("#e66c78")
-	return color.lerp(Color("#f2c978"), (simulation.item_tier(definition) - 1) * 0.18)
+	return ArtifactSlot.ArtifactIcon.TIER_COLORS[simulation.item_tier(definition) - 1]
 
 
 func _description(definition: Dictionary) -> String:
-	var text: String = definition["name"]
+	var text := "%s · Т%d" % [definition["name"], simulation.item_tier(definition)]
 	if definition.has("consume"):
 		text += "\nРасходник   ·   ЛКМ в сумке — использовать"
 	if definition.has("recipe"):

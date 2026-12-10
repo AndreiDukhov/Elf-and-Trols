@@ -2,6 +2,7 @@ extends MeshInstance3D
 
 const Terrain = preload("res://simulation/terrain.gd")
 const HunterSight := preload("res://simulation/hunter_sight.gd")
+const GroundCover := preload("res://view/ground_cover.gd")
 const ForestModels = preload("res://view/forest_models.gd")
 const TERRAIN_SHADER := preload("res://view/terrain_surface.gdshader")
 
@@ -13,6 +14,8 @@ var _visible_last: Array = []
 const UNKNOWN := Color(0.035, 0.052, 0.075, 0.86)
 const MEMORY := Color(0.035, 0.052, 0.075, 0.49)
 var _vertices: Dictionary = {}
+var _fine_cells: Dictionary = {}
+var _cover_material: ShaderMaterial
 var _biome: String
 var _map_material: ShaderMaterial
 const BIOMES := ["woodland", "moor", "alpine"]
@@ -23,9 +26,24 @@ func configure(map_terrain: Terrain, size: int, outpost: Vector2, biome: String 
 	_biome = biome
 	_map_material = ShaderMaterial.new()
 	_map_material.shader = TERRAIN_SHADER
+	_map_material.set_shader_parameter("meadow",preload("res://view/art/meadow.jpg"))
+	_map_material.set_shader_parameter("woodland_floor", preload("res://view/art/woodland_floor.jpg"))
+	_map_material.set_shader_parameter("gravel",preload("res://view/art/soil.jpg"))
+	_map_material.set_shader_parameter("cliff",preload("res://view/art/cliff.jpg"))
 	_map_material.set_shader_parameter("board_size", float(size))
-	_map_material.set_shader_parameter("trail_mask", _trail_texture(size, Vector2i(outpost)))
+	var trails := _trail_image(size, Vector2i(outpost))
+	_map_material.set_shader_parameter("trail_mask", ImageTexture.create_from_image(trails))
 	_map_material.set_shader_parameter("biome", maxi(0, BIOMES.find(biome)))
+	# Fine samples extend beyond both sides of the cliffs and ramp shoulders.
+	for rim: Vector2i in terrain.cliffs:
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				_fine_cells[rim + Vector2i(dx, dy)] = true
+	for site: Dictionary in terrain.sites:
+		var shoulders: Rect2i = site["ramp"].grow(2)
+		for y in range(shoulders.position.y, shoulders.end.y):
+			for x in range(shoulders.position.x, shoulders.end.x):
+				_fine_cells[Vector2i(x, y)] = true
 	const MESH_CHUNK := 32
 	for top: int in range(0, size, MESH_CHUNK):
 		for left: int in range(0, size, MESH_CHUNK):
@@ -36,60 +54,77 @@ func configure(map_terrain: Terrain, size: int, outpost: Vector2, biome: String 
 	hunter_fog_texture = ImageTexture.create_from_image(_fog_image)
 	_map_material.set_shader_parameter("hunter_fog", hunter_fog_texture)
 	_vertices.clear()
-	_add_ground_cover(size, outpost)
+	_fine_cells.clear()
+	_cover_material = GroundCover.populate(self, terrain, size, outpost, biome, trails, _map_material, hunter_fog_texture)
 	_add_map_surroundings(size)
 
 
+const SUBDIVISIONS := 4
+
+
 func _add_ground_chunk(area: Rect2i) -> void:
-	var surface := ImmediateMesh.new()
-	surface.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _map_material)
-	for z: int in range(area.position.y, area.end.y):
-		for x: int in range(area.position.x, area.end.x):
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_material(_map_material)
+	var indices := {}
+	for z in range(area.position.y, area.end.y):
+		for x in range(area.position.x, area.end.x):
 			var cell := Vector2i(x, z)
-			var center := Vector2(cell) + Vector2(0.5, 0.5)
-			var region := terrain.region_at(center)
-			var cliff := terrain.cliffs.has(cell)
-			var ramp := _is_ramp(region)
-			var curved := cliff or ramp or _is_ramp(terrain.region_at(center + Vector2.UP)) or _is_ramp(terrain.region_at(center + Vector2.DOWN)) or _is_ramp(terrain.region_at(center + Vector2.LEFT)) or _is_ramp(terrain.region_at(center + Vector2.RIGHT))
-			var color := Color(0.68 + 0.26 * sin(center.x * 0.12 + center.y * 0.18), 0.74, 0.63)
-			if ramp:
-				color = Color(0.64, 0.74, 0.63)
-			elif region >= 0:
-				color.r += 0.12
-			var steps := 2 if curved else 1
-			_add_cell(surface, Vector2(cell), steps, color)
-	surface.surface_end()
+			var corner := cell * SUBDIVISIONS
+			if _fine_cells.has(cell):
+				for j in range(SUBDIVISIONS):
+					for i in range(SUBDIVISIONS):
+						_ground_quad(surface, indices, corner + Vector2i(i, j), 1)
+			elif _fine_cells.has(cell + Vector2i.UP) or _fine_cells.has(cell + Vector2i.RIGHT) or _fine_cells.has(cell + Vector2i.LEFT) or _fine_cells.has(cell + Vector2i.DOWN):
+				# Stitch lowland triangles to every sample on a high-detail edge.
+				var center := _ground_index(surface, indices, corner + Vector2i(2, 2))
+				var start := corner
+				for edge: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]:
+					var split := _fine_cells.has(cell + Vector2i(edge.y, -edge.x))
+					var step := 1 if split else SUBDIVISIONS
+					for i in range(0, SUBDIVISIONS, step):
+						surface.add_index(center)
+						surface.add_index(_ground_index(surface, indices, start + edge * i))
+						surface.add_index(_ground_index(surface, indices, start + edge * (i + step)))
+					start += edge * SUBDIVISIONS
+			else:
+				_ground_quad(surface, indices, corner, SUBDIVISIONS)
 	var chunk := MeshInstance3D.new()
-	chunk.mesh = surface
+	chunk.mesh = surface.commit()
 	add_child(chunk)
+	_vertices.clear()
 
 
 func point(position_2d: Vector2) -> Vector3:
 	return Vector3(position_2d.x, terrain.elevation(position_2d), position_2d.y)
 
 
-func _is_ramp(region: int) -> bool:
-	return region >= 0 and region % 2 == 0
+func _sample(key: Vector2i) -> float:
+	if not _vertices.has(key):
+		_vertices[key] = terrain.elevation(Vector2(key) / SUBDIVISIONS)
+	return _vertices[key]
 
 
-func _vertex(position_2d: Vector2) -> Vector3:
-	if not _vertices.has(position_2d):
-		_vertices[position_2d] = point(position_2d)
-	return _vertices[position_2d]
+func _ground_index(surface: SurfaceTool, indices: Dictionary, key: Vector2i) -> int:
+	if indices.has(key):
+		return indices[key]
+	var id := indices.size()
+	indices[key] = id
+	var dx := _sample(key + Vector2i.LEFT) - _sample(key + Vector2i.RIGHT)
+	var dz := _sample(key + Vector2i.UP) - _sample(key + Vector2i.DOWN)
+	surface.set_normal(Vector3(dx, 2.0 / SUBDIVISIONS, dz).normalized())
+	surface.set_color(Color(0.84, 0.74, 0.63))
+	surface.add_vertex(Vector3(float(key.x) / SUBDIVISIONS, _sample(key), float(key.y) / SUBDIVISIONS))
+	return id
 
 
-func _add_cell(surface: ImmediateMesh, origin: Vector2, steps: int, color: Color, height_offset: float = 0.0) -> void:
-	var step := 1.0 / steps
-	var offset := Vector3.UP * height_offset
-	for z: int in range(steps):
-		for x: int in range(steps):
-			var corner := origin + Vector2(x, z) * step
-			var a := _vertex(corner) + offset
-			var b := _vertex(corner + Vector2.RIGHT * step) + offset
-			var c := _vertex(corner + Vector2.DOWN * step) + offset
-			var d := _vertex(corner + Vector2.ONE * step) + offset
-			_triangle(surface, a, b, c, color)
-			_triangle(surface, b, d, c, color)
+func _ground_quad(surface: SurfaceTool, indices: Dictionary, corner: Vector2i, step: int) -> void:
+	var a := _ground_index(surface, indices, corner)
+	var b := _ground_index(surface, indices, corner + Vector2i.RIGHT * step)
+	var c := _ground_index(surface, indices, corner + Vector2i.DOWN * step)
+	var d := _ground_index(surface, indices, corner + Vector2i.ONE * step)
+	for i: int in [a, b, c, b, d, c]:
+		surface.add_index(i)
 
 
 func _triangle(surface: ImmediateMesh, a: Vector3, b: Vector3, c: Vector3, color: Color) -> void:
@@ -128,41 +163,6 @@ func ray_point(camera: Camera3D, screen: Vector2) -> Variant:
 			return end
 		last = sample
 	return floor_hit
-
-
-func _add_ground_cover(size: int, outpost: Vector2) -> void:
-	var stones: Array[Transform3D] = []
-	var grass: Array[Transform3D] = []
-	var flowers: Array[Transform3D] = []
-	for z: int in range(1, size - 1):
-		for x: int in range(1, size - 1):
-			var variation := posmod(x * 173 + z * 311 + x * z * 19, 101)
-			var cell := Vector2i(x, z)
-			if variation >= 35 or Vector2(cell).distance_squared_to(outpost) < 33.0:
-				continue
-			var center := Vector2(cell) + Vector2(0.19 + float(variation % 9) * 0.07, 0.26 + float(variation % 5) * 0.09)
-			var ground := point(center)
-			if terrain.cliffs.has(cell) and variation < 32:
-				var rock_size := 0.25 + float(variation) * 0.025
-				var basis := Basis(Vector3.UP, variation * 0.4).scaled(Vector3(rock_size * 1.25, rock_size * 0.58, rock_size))
-				stones.append(Transform3D(basis, ground + Vector3.UP * 0.06))
-			elif ground.y > terrain.height * 0.83 and variation < 24 or ground.y < 0.27 and variation < 19:
-				var basis := Basis(Vector3.UP, variation * 0.6).scaled(Vector3(0.24, 0.31 + variation * 0.012, 0.24))
-				grass.append(Transform3D(basis, ground + Vector3.UP * basis.get_scale().y * 0.44))
-				if variation % 4 == 0:
-					flowers.append(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.115), ground + Vector3.UP * 0.32))
-	var rock := SphereMesh.new()
-	rock.radial_segments = 6
-	rock.rings = 2
-	_detail_instances(rock, stones, Color("#7e8475"))
-	var grass_color := Color("#637e35") if _biome == "woodland" else Color("#92834c")
-	if _biome == "alpine":
-		grass_color = Color("#7d8264")
-	_detail_instances(_grass_mesh(), grass, grass_color)
-	var flower := SphereMesh.new()
-	flower.radial_segments = 5
-	flower.rings = 1
-	_detail_instances(flower, flowers, Color("#a07aa0") if _biome == "moor" else Color("#d0b876"))
 
 
 func _add_map_surroundings(size: int) -> void:
@@ -214,32 +214,9 @@ func _outside_point(plane: Vector2, size: int) -> Vector3:
 	return Vector3(plane.x, terrain.elevation(plane) - 0.08 + rise, plane.y)
 
 
-func _detail_instances(detail: Mesh, transforms: Array[Transform3D], color: Color) -> void:
-	if transforms.is_empty():
-		return
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color.WHITE
-	material.vertex_color_use_as_albedo = true
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.roughness = 1.0
-	var instances := MultiMesh.new()
-	instances.transform_format = MultiMesh.TRANSFORM_3D
-	instances.use_colors = true
-	instances.mesh = detail
-	instances.instance_count = transforms.size()
-	for index: int in range(transforms.size()):
-		var variation := float(posmod(index * 97, 23)) / 22.0
-		instances.set_instance_transform(index, transforms[index])
-		instances.set_instance_color(index, color.darkened(variation * 0.22).lightened((1.0 - variation) * 0.06))
-	var node := MultiMeshInstance3D.new()
-	node.multimesh = instances
-	node.material_override = material
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(node)
-
-
 func update_fog(enabled: bool, sight: HunterSight) -> void:
 	_map_material.set_shader_parameter("hunter_fog_enabled", enabled)
+	_cover_material.set_shader_parameter("hunter_fog_enabled", enabled)
 	if not enabled or sight.revision == _fog_revision:
 		return
 	if sight.revision == _fog_revision + 1:
@@ -255,7 +232,7 @@ func update_fog(enabled: bool, sight: HunterSight) -> void:
 	hunter_fog_texture.update(_fog_image)
 
 
-func _trail_texture(size: int, outpost: Vector2i) -> ImageTexture:
+func _trail_image(size: int, outpost: Vector2i) -> Image:
 	var routes := AStarGrid2D.new()
 	routes.region = Rect2i(0, 0, size, size)
 	routes.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
@@ -263,14 +240,24 @@ func _trail_texture(size: int, outpost: Vector2i) -> ImageTexture:
 	routes.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	routes.update()
 	for site: Dictionary in terrain.sites:
-		var hill: Rect2i = site["area"]
-		routes.fill_solid_region(hill)
-		var margin := hill.grow(2).intersection(routes.region)
+		var margin: Rect2i = site["area"].grow(2).intersection(routes.region)
 		routes.fill_weight_scale_region(margin, 1.65)
+	for cell: Vector2i in terrain.hill_cells:
+		routes.set_point_solid(cell)
 	var mask := Image.create_empty(size, size, false, Image.FORMAT_L8)
 	for site: Dictionary in terrain.sites:
 		var ramp: Rect2i = site["ramp"]
 		var direction: Vector2i = site["direction"]
+		for y in range(ramp.position.y, ramp.end.y):
+			for x in range(ramp.position.x, ramp.end.x):
+				var side := x - ramp.position.x if direction.y != 0 else y - ramp.position.y
+				var breadth := ramp.size.x if direction.y != 0 else ramp.size.y
+				var track := 0.88 * smoothstep(0.0, 1.7, minf(side + 0.5, breadth - side - 0.5))
+				var inward := x - ramp.position.x if direction.x != 0 else y - ramp.position.y
+				if direction.x + direction.y < 0:
+					inward = 5 - inward
+				track *= smoothstep(-0.35, 2.3, inward)
+				mask.set_pixel(x, y, Color(track, track, track))
 		var start := ramp.get_center() + direction * 2
 		for cell: Vector2i in routes.get_id_path(start, outpost):
 			for z: int in range(-2, 3):
@@ -281,18 +268,4 @@ func _trail_texture(size: int, outpost: Vector2i) -> ImageTexture:
 					var strength := clampf(1.0 - Vector2(x, z).length() * 0.33, 0.0, 1.0)
 					if strength > mask.get_pixelv(pixel).r:
 						mask.set_pixelv(pixel, Color(strength, strength, strength))
-	return ImageTexture.create_from_image(mask)
-
-
-func _grass_mesh() -> ArrayMesh:
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for index: int in range(4):
-		var rotation := Basis(Vector3.UP, index * 1.45)
-		var half_width := 0.09 + index * 0.021
-		var height := 0.44 + index * 0.14
-		surface.set_normal(Vector3.UP)
-		surface.add_vertex(rotation * Vector3(-half_width, -0.46, 0))
-		surface.add_vertex(rotation * Vector3(half_width * 0.85, -0.46, 0))
-		surface.add_vertex(rotation * Vector3(0.17 + index * 0.065, height, 0))
-	return surface.commit()
+	return mask

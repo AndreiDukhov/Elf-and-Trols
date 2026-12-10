@@ -16,6 +16,7 @@ const BUILDING_ORDERS := ["research", "upgrade_building", "upgrade_camp", "speci
 const ORDER_LIMIT := 32
 const BUILDING_QUEUE_LIMIT := 10
 const HALF_MAX_PRICE := 0x3fff_ffff_ffff_ffff
+const TEST_STARTING_RESOURCES := 999_999_999
 
 
 var size: int
@@ -95,7 +96,7 @@ var _hunter_scouting: bool = false
 var _hunter_contact: Dictionary = {}
 
 
-func _init(definitions: Dictionary, bot_count: int = 0, map_seed: int = 0, map_id: String = "small", extra_humans: int = 0) -> void:
+func _init(definitions: Dictionary, bot_count: int = 0, map_seed: int = 0, map_id: String = "small", extra_humans: int = 0, test_mode: bool = false) -> void:
 	content = definitions
 	var map: Dictionary = content["map"]
 	var preset: Dictionary = map["presets"].get(map_id, map["presets"]["small"])
@@ -133,6 +134,11 @@ func _init(definitions: Dictionary, bot_count: int = 0, map_seed: int = 0, map_i
 			_bots[player_id] = {"tower_ordered": false, "site": terrain.sites.size() - 1 - offset}
 		gold[player_id] = gold[1]
 		_add_unit(player_id, "builder", base_spawn + Vector2i(index * 2 + 1, 0))
+	if test_mode:
+		for player_id: int in units:
+			gold[player_id] = TEST_STARTING_RESOURCES
+			wood[player_id] = TEST_STARTING_RESOURCES
+			crystals[player_id] = TEST_STARTING_RESOURCES
 	_rebuild_routes()
 	_update_hunter_memory()
 	_update_elf_exploration()
@@ -516,7 +522,8 @@ func _occupied_by_units(area: Rect2i, unit: Unit, crowd: Array[Unit]) -> bool:
 
 
 func _units_pass_each_other(unit: Unit, other: Unit) -> bool:
-	return other == unit or (unit.is_woodcutter and other.is_builder) or (other.is_woodcutter and unit.is_builder)
+	return (other == unit or (unit.is_woodcutter and (other.is_woodcutter or other.is_builder))
+		or (other.is_woodcutter and unit.is_builder))
 
 
 func supports_rally(building: Dictionary) -> bool:
@@ -652,7 +659,7 @@ func _add_building(anchor: Vector2i, kind: String, owner: int, turns: int = 0) -
 	var definition: Dictionary = content["buildings"][kind]
 	var orientation := placement_turns(anchor, kind, turns)
 	var area := _building_area(anchor, kind, orientation)
-	buildings[anchor] = {"kind": kind, "owner": owner, "level": 1, "turns": orientation,
+	buildings[anchor] = {"kind": kind, "owner": owner, "level": int(definition.get("starting_level", 1)), "turns": orientation,
 		"health": float(definition.get("health", 0))}
 	if kind == "tree":
 		buildings[anchor]["wood"] = int(definition["wood"])
@@ -1219,7 +1226,8 @@ func watch_sight(building: Dictionary) -> float:
 
 func building_armor(building: Dictionary) -> float:
 	var definition: Dictionary = content["buildings"][building["kind"]]
-	var armor := float(definition.get("armor", 0)) + float(definition.get("upgrade_armor", 0)) * (int(building["level"]) - 1)
+	var upgrades_applied := int(building["level"]) - int(definition.get("starting_level", 1))
+	var armor := float(definition.get("armor", 0)) + float(definition.get("upgrade_armor", 0)) * upgrades_applied
 	return maxf(0.0, armor + research_bonus(int(building["owner"]), "armor"))
 
 
@@ -1234,7 +1242,8 @@ func building_armor_reduction(building: Dictionary, apply_penetration: bool = tr
 
 func building_max_health(building: Dictionary) -> float:
 	var definition: Dictionary = content["buildings"][building["kind"]]
-	return float(definition.get("health", 0)) + (int(building["level"]) - 1) * float(definition.get("upgrade_health", 0))
+	var upgrades_applied := int(building["level"]) - int(definition.get("starting_level", 1))
+	return float(definition.get("health", 0)) + upgrades_applied * float(definition.get("upgrade_health", 0))
 
 
 func camp_income(building: Dictionary) -> int:
@@ -1243,8 +1252,11 @@ func camp_income(building: Dictionary) -> int:
 
 func building_income(building: Dictionary) -> float:
 	var definition: Dictionary = content["buildings"][building["kind"]]
-	var base := float(definition.get("income", definition.get("income_per_second", 0)))
-	return (base + (int(building["level"]) - 1) * float(definition.get("upgrade_income", 0))) * (1.0 + research_bonus(int(building["owner"]), "economy"))
+	var upgrades_applied := int(building["level"]) - int(definition.get("starting_level", 1))
+	var base := float(definition.get("income", 0)) + upgrades_applied * float(definition.get("upgrade_income", 0))
+	if definition.has("income_by_level"):
+		base = definition["income_by_level"][upgrades_applied]
+	return base * (1.0 + research_bonus(int(building["owner"]), "economy"))
 
 
 func passive_income(player_id: int, resource: String) -> float:
@@ -1266,7 +1278,7 @@ func _step_buildings() -> void:
 		var building: Dictionary = buildings[anchor]
 		var definition: Dictionary = content["buildings"][building["kind"]]
 		var owner := int(building["owner"])
-		if tick % ticks_per_second == 0 and (definition.has("income") or definition.has("income_per_second")):
+		if tick % ticks_per_second == 0 and (definition.has("income") or definition.has("income_by_level")):
 			var resource: String = definition.get("resource", "gold")
 			_collect_building_income(anchor, building, owner, resource)
 		if not hunt_started() or not definition.has("damage") or int(building.get("next_shot", 0)) > tick:

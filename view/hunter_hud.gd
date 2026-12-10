@@ -66,6 +66,9 @@ func configure(simulation: MatchState, stat_row: HBoxContainer) -> void:
 	_building_action("champion_menu", "Призвать героя")
 	_building_action("wolf_menu", "Нанять волков")
 	_building_action("summon_goblins", "Призвать гоблинов")
+	var summon: Button = building_actions["summon_goblins"]
+	summon.icon = RtsIcon.roster_image("goblin_wave")
+	summon.add_theme_constant_override("icon_max_width", 26)
 	_building_action("clear_building_queue", "Очистить очередь")
 	building_actions["clear_building_queue"].hide()
 	_building_action("woodcutter_menu", "Нанять лесорубов")
@@ -147,7 +150,7 @@ func refresh(player_id: int, selected_id: int, enabled: bool, building_cell: Vec
 	var troll := player_id == 2
 	var show_building: bool = not building.is_empty() and (not troll or building.get("kind") == "hunter_camp")
 	var hero_controls := state.warband.champions.has(player_id)
-	heading.text = state.content["buildings"][building["kind"]]["name"] if show_building else ("Способности" if troll or hero_controls else "Приказы и способности")
+	heading.text = state.content["buildings"][building["kind"]]["name"] if show_building else "Приказы и способности"
 	combat_grid.visible = combat_selection
 	for key: String in combat_cells:
 		var cell: Dictionary = combat_cells[key]
@@ -163,7 +166,7 @@ func refresh(player_id: int, selected_id: int, enabled: bool, building_cell: Vec
 	elf_grid.visible = not troll and not hero_controls and not show_building and not squad_only
 	champion_grid.visible = hero_controls and not show_building and not squad_only
 	if combat_selection:
-		heading.text = "Приказы отряда" if squad_only else "Приказы тролля"
+		heading.text = "Приказы отряда" if squad_only else "Приказы и способности"
 	elif squad_only:
 		heading.text = "Отряд"
 	for key: String in actions:

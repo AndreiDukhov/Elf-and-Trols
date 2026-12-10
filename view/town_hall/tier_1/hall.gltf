@@ -1,0 +1,175 @@
+{
+  "asset": {
+    "version": "2.0",
+    "extras": {
+      "AIGC": "{\"Label\":\"1\",\"ContentProducer\":\"91110108MACGQFC964\",\"ProduceID\":\"6b51c2c7-74f8-457b-87dc-aabc4818135b\",\"ReservedCode1\":\"\",\"ContentPropagator\":\"91110108MACGQFC964\",\"PropagateID\":\"6b51c2c7-74f8-457b-87dc-aabc4818135b\",\"ReservedCode2\":\"\"}"
+    }
+  },
+  "scene": 0,
+  "scenes": [
+    {
+      "nodes": [
+        0
+      ],
+      "name": "TownHall1"
+    }
+  ],
+  "nodes": [
+    {
+      "mesh": 0,
+      "name": "TimberHall"
+    }
+  ],
+  "materials": [
+    {
+      "name": "TimberHallFinish",
+      "normalTexture": {
+        "index": 0
+      },
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 1
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "TimberHall",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2
+          },
+          "indices": 3,
+          "material": 0
+        }
+      ]
+    }
+  ],
+  "textures": [
+    {
+      "sampler": 0,
+      "source": 0
+    },
+    {
+      "sampler": 0,
+      "source": 1
+    },
+    {
+      "sampler": 0,
+      "source": 2
+    }
+  ],
+  "images": [
+    {
+      "uri": "normal.jpg",
+      "name": "TimberHallNormal"
+    },
+    {
+      "uri": "albedo.jpg",
+      "name": "TimberHallAlbedo"
+    },
+    {
+      "uri": "metal_roughness.jpg",
+      "name": "TimberHallMetal_Roughness"
+    }
+  ],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "componentType": 5126,
+      "count": 118472,
+      "type": "VEC3",
+      "min": [
+        -0.4799500107765198,
+        0.0,
+        -0.5000000596046448
+      ],
+      "max": [
+        0.4799500107765198,
+        0.6778564453125,
+        0.5000000596046448
+      ]
+    },
+    {
+      "bufferView": 1,
+      "componentType": 5126,
+      "count": 118472,
+      "type": "VEC3",
+      "min": [
+        -1.0,
+        -1.0,
+        -1.0
+      ],
+      "max": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "bufferView": 2,
+      "componentType": 5126,
+      "count": 118472,
+      "type": "VEC2",
+      "min": [
+        0.0,
+        0.0
+      ],
+      "max": [
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "bufferView": 3,
+      "componentType": 5125,
+      "count": 587580,
+      "type": "SCALAR"
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 1421664,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 1421664,
+      "byteLength": 1421664,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 2843328,
+      "byteLength": 947776,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 3791104,
+      "byteLength": 2350320,
+      "target": 34963
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "hall.bin",
+      "byteLength": 6141424
+    }
+  ]
+}

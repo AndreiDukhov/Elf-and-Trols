@@ -3,6 +3,7 @@ extends Node3D
 const MatchState = preload("res://simulation/match_state.gd")
 const TerrainView = preload("res://view/terrain_view.gd")
 const SceneDetails = preload("res://view/scene_details.gd")
+const SuppliedActor := preload("res://view/characters/supplied_actor.gd")
 const CrewModels := preload("res://view/crew_models.gd")
 const ForestModels = preload("res://view/forest_models.gd")
 const Minimap = preload("res://view/minimap.gd")
@@ -36,8 +37,8 @@ var building_queue := BuildingQueue.new()
 @onready var info: Label = $HUD/Selection/Row/Details/Info
 @onready var selection_stats: Label = $HUD/Selection/Row/Details/Stats
 @onready var portrait: RtsIcon = $HUD/Selection/Row/Portrait
-@onready var vitals: HBoxContainer = $HUD/Selection/Row/Details/Vitals
-@onready var health_row: HBoxContainer = $HUD/Selection/Row/Details/Health
+@onready var vitals: Control = $HUD/Selection/Row/Details/Vitals
+@onready var health_row: Control = $HUD/Selection/Row/Details/Health
 @onready var health_bar: ProgressBar = $HUD/Selection/Row/Details/Health/Bar
 @onready var health_value: Label = $HUD/Selection/Row/Details/Health/Value
 @onready var hunter_hud: HunterHud = $HUD/HunterHud
@@ -50,6 +51,7 @@ var building_queue := BuildingQueue.new()
 @export var map_seed: int = 0
 @export var map_id: String = "small"
 @export var online_match: bool = false
+var solo_test_mode := false
 @export var extra_humans: int = 0
 var elf_colors: Dictionary = {}
 var elf_looks: Dictionary = {}
@@ -124,6 +126,7 @@ var last_tower_shot_id := 0
 var tower_effects: Node3D
 var ring: MeshInstance3D
 var route_mesh := ImmediateMesh.new()
+var faction_dock := preload("res://view/faction_dock.gd").new()
 
 
 func _ready() -> void:
@@ -157,7 +160,7 @@ func _ready() -> void:
 	active_player = lan.local_player() if online_match else starting_player
 	selected_player = active_player
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/prototype.json"))
-	simulation = MatchState.new(data, bot_count, map_seed, map_id, extra_humans)
+	simulation = MatchState.new(data, bot_count, map_seed, map_id, extra_humans, solo_test_mode)
 	elf_colors = PlayerColors.assign(simulation.units.keys(), elf_colors)
 	if not online_match and not elf_looks.has(1):
 		elf_looks[1] = preferences.elf_appearance
@@ -207,6 +210,8 @@ func _ready() -> void:
 	$HUD/Result/Content/Menu.pressed.connect(_return_to_menu)
 	_make_units()
 	_make_indicators()
+	faction_dock.configure(self)
+	get_viewport().size_changed.connect(faction_dock.fit)
 	_refresh_view(0.0)
 	if online_match:
 		var presets: Dictionary = data["map"]["presets"]
@@ -723,7 +728,7 @@ func _open_settings() -> void:
 
 func _apply_settings() -> void:
 	var values: Dictionary = preferences.values
-	$HUD/FocusElf.tooltip_text = "Выбрать своего строителя и навести камеру · %s" % preferences.binding_label("focus")
+	$HUD/FocusElf.tooltip_text = "Выбрать своего персонажа и навести камеру · %s" % preferences.binding_label("focus")
 	camera.edge_scroll = values["edge_scroll"]
 	camera.arrow_keys = values["arrow_keys"]
 	camera.invert_zoom = values["invert_zoom"]
@@ -740,7 +745,19 @@ func _make_board() -> void:
 	var atmosphere: Environment = $WorldEnvironment.environment.duplicate()
 	var sun: DirectionalLight3D = $Sun
 	atmosphere.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	atmosphere.ambient_light_energy = 0.38
+	var sky_material := ProceduralSkyMaterial.new()
+	sky_material.sky_top_color = Color("#71869c")
+	sky_material.sky_horizon_color = Color("#c4c6bc")
+	sky_material.ground_bottom_color = Color("#504b40")
+	var sky := Sky.new()
+	sky.sky_material = sky_material
+	atmosphere.sky = sky
+	atmosphere.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	atmosphere.ambient_light_color = Color("#bcc7d0")
+	atmosphere.ambient_light_energy = 0.32
+	sun.shadow_normal_bias = 0.75
+	sun.light_angular_distance = 0.35
+	sun.directional_shadow_split_1 = 0.09
 	sun.light_energy = 1.08
 	sun.directional_shadow_max_distance = minf(155.0, simulation.size)
 	match simulation.biome:
@@ -791,7 +808,7 @@ func _make_unit(player_id: int) -> void:
 	var color := Color("#ec8761") if player_id == 2 else PlayerColors.color(elf_colors.get(player_id, ""))
 	var look := {} if player_id == 2 else ElfAppearance.normalize(elf_looks.get(player_id, {}))
 	var body := _add_body(shape, capsule, _material(color), unit.definition, capsule.height * 0.5,
-		"hunter" if player_id == 2 else "builder", 1, look)
+		"hunter" if player_id == 2 else "builder", 1, look, not champion)
 	body.set_meta("player_id", player_id)
 	body.set_meta("champion", champion)
 	if player_id == 2:
@@ -805,7 +822,7 @@ func _make_unit(player_id: int) -> void:
 
 
 func _add_body(shape: Shape3D, fallback: Mesh, material: Material, definition: Dictionary, center_y: float, kind: String,
-		level: int = 1, appearance: Dictionary = {}) -> StaticBody3D:
+		level: int = 1, appearance: Dictionary = {}, supplied: bool = false) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.set_meta("definition", definition)
 	add_child(body)
@@ -826,7 +843,8 @@ func _add_body(shape: Shape3D, fallback: Mesh, material: Material, definition: D
 		body.add_child(model.instantiate())
 	else:
 		if kind == "builder" or kind == "hunter":
-			body.set_meta("rig", SceneDetails.make_unit(body, center_y * 2.0, material.albedo_color, kind == "hunter", appearance))
+			var rig := SceneDetails.make_supplied_unit(body, center_y * 2.0, material.albedo_color, kind == "hunter", appearance) if supplied else SceneDetails.make_unit(body, center_y * 2.0, material.albedo_color, kind == "hunter", appearance)
+			body.set_meta("rig", rig)
 		else:
 			SceneDetails.make_building(body, kind, (fallback as BoxMesh).size, material.albedo_color, level)
 	return body
@@ -929,6 +947,10 @@ func _refresh_view(alpha: float) -> void:
 		if unit.health <= 0.0:
 			if selected_player == player_id:
 				selected_player = 0
+			if body.get_meta("rig", null) is SuppliedActor and body.visible:
+				var actor: SuppliedActor = body.get_meta("rig")
+				actor.reparent(self, true)
+				actor.fall()
 			remove_child(body)
 			body.queue_free()
 			bodies.erase(player_id)
@@ -953,14 +975,25 @@ func _refresh_view(alpha: float) -> void:
 				var cell: Variant = simulation.gate_repairs.find_key(player_id)
 				if cell is Vector2i and simulation.buildings.has(cell):
 					work_direction = simulation.hunter_building_point(cell, simulation.buildings[cell]["kind"]) - unit.position
-			SceneDetails.animate_unit(rig, unit.position - unit.previous_position, work_direction, simulation.tick + alpha)
-			if simulation.warband.champions.has(player_id):
-				_animate_fighter(rig, simulation.warband.champions[player_id], alpha)
-			if player_id == 2:
-				SceneDetails.update_troll_equipment(rig, simulation.hunter_attack_power(), simulation.hunter_armor(), simulation.hunter_inventory)
-				var phase := simulation.hunter_swing_phase(alpha)
-				if phase >= 0.0:
-					SceneDetails.animate_swing(rig, simulation.hunter_swing_target - unit.position, phase, simulation.hunter_swing_impact_phase())
+			var movement := unit.position - unit.previous_position
+			if rig is SuppliedActor:
+				var now := (simulation.tick + alpha) / simulation.ticks_per_second
+				var speed := simulation.movement_speed(player_id)
+				if player_id == 2:
+					SceneDetails.update_troll_equipment(rig, simulation.hunter_attack_power(), simulation.hunter_armor(), simulation.hunter_inventory)
+					var phase := simulation.hunter_swing_phase(alpha)
+					if phase >= 0.0:
+						rig.stride(Vector2.ZERO, simulation.hunter_swing_target - unit.position, now, speed,
+							phase, simulation.hunter_swing_impact_phase())
+					else:
+						var rage: Dictionary = unit.effects.get("berserk", {})
+						rig.stride(movement, Vector2.ZERO, now, speed, -1.0, 0.35, int(rage.get("until", 0)))
+				else:
+					rig.stride(movement, work_direction, now, speed)
+			else:
+				SceneDetails.animate_unit(rig, movement, work_direction, simulation.tick + alpha)
+				if simulation.warband.champions.has(player_id):
+					_animate_fighter(rig, simulation.warband.champions[player_id], alpha)
 	_refresh_visibility(alpha)
 	_refresh_tree_transparency(get_process_delta_time())
 	footprints.end_frame()
@@ -991,7 +1024,6 @@ func _refresh_view(alpha: float) -> void:
 	building_queue.refresh(simulation, active_player, building_cell)
 	_refresh_rally_flag(building_cell)
 	_refresh_elf_bag(building_cell)
-	_update_selection_layout(troll_view)
 	if not simulation.winner.is_empty() and not $HUD/Result.visible:
 		_cancel_build()
 		$HUD/Result/Content/Summary.text = "Люди победили" if simulation.winner == "builders" else "Тролль победил"
@@ -1000,6 +1032,7 @@ func _refresh_view(alpha: float) -> void:
 	_refresh_upgrade_button()
 	_refresh_gate_button()
 	_refresh_selection()
+	faction_dock.refresh()
 
 
 func _refresh_selection() -> void:
@@ -1042,7 +1075,7 @@ func _refresh_selection() -> void:
 		var unit: Unit = engineer["unit"]
 		_set_ring(worker_bodies[selected_engineer].position, Vector2.ONE)
 		_draw_selection_route(unit, worker_bodies[selected_engineer].position)
-		_set_card(data["name"], "stat:regen", unit.health, float(data["health"]), "Ремонт +%d ХП за такт\n%s — приказ · %s — распустить" % [
+		_set_card(data["name"], RtsIcon.crew_portrait("engineer", engineer["tier"]), unit.health, float(data["health"]), "Ремонт +%d ХП за такт\n%s — приказ · %s — распустить" % [
 			data["repair"], preferences.binding_label("order"), preferences.binding_label("dismiss")])
 	elif selected_player != 0:
 		var unit: Unit = simulation.units[selected_player]
@@ -1063,7 +1096,8 @@ func _refresh_selection() -> void:
 			var effects := _effect_summary(unit)
 			if effects != "Без эффектов":
 				stats += ("\n" if not stats.is_empty() else "") + effects
-			_set_card(unit.definition["name"], "elf", unit.health, float(unit.definition["health"]), stats + suffix)
+			var face := "champion" if simulation.warband.champions.has(selected_player) else "elf"
+			_set_card(unit.definition["name"], face, unit.health, float(unit.definition["health"]), stats + suffix)
 	elif selected_building != null:
 		_show_building_card()
 	else:
@@ -1154,7 +1188,7 @@ func _refresh_crew(alpha: float) -> void:
 				new_rig = CrewModels.make(body, engineer, tier, team)
 			else:
 				var clothes := team.lerp(Color("#c98d52"), 0.28)
-				new_rig = SceneDetails.make_unit(body, 1.05, clothes, false)
+				new_rig = SceneDetails.make_worker(body, 1.05, clothes)
 				body.set_meta("cargo", SceneDetails.make_lumber_load(new_rig))
 			var shape := CapsuleShape3D.new()
 			shape.radius = float(new_rig.get_meta("pick_radius", 0.27))
@@ -1293,7 +1327,7 @@ func _show_building_card() -> void:
 			if simulation.gate_repairs.has(anchor):
 				stats += "   ·   Ремонт"
 		"camp":
-			stats += "\n%s · +%d золота/с" % [definition["tiers"][int(building["level"]) - 1], simulation.camp_income(building)]
+			stats += "\n%s · +%d золота/с" % [definition["tiers"][int(building["level"])], simulation.camp_income(building)]
 		"mine":
 			stats += "\n%s" % definition["tiers"][int(building["level"]) - 1]
 	if definition.has("resource"):
@@ -1315,7 +1349,7 @@ func _show_vitals(unit: Unit, player: int) -> void:
 	vitals.show()
 	vitals.get_node("Mana").max_value = simulation.max_mana(player)
 	vitals.get_node("Mana").value = unit.mana
-	vitals.get_node("ManaText").text = "%d / %d МП" % [roundi(unit.mana), roundi(simulation.max_mana(player))]
+	vitals.get_node("ManaText").text = "%d / %d" % [roundi(unit.mana), roundi(simulation.max_mana(player))]
 	var xp: ProgressBar = vitals.get_node("XP")
 	xp.visible = player == 2
 	var level := simulation.hero.level if player == 2 else maxi(1, simulation.tech_level(player))
@@ -1338,7 +1372,7 @@ func _set_card(title: String, icon: String, current_health: float, max_health: f
 	if health_row.visible:
 		health_bar.max_value = max_health
 		health_bar.value = current_health
-		var text := "%d / %d ХП" % [roundi(current_health), roundi(max_health)]
+		var text := "%d / %d" % [roundi(current_health), roundi(max_health)]
 		if health_value.text != text:
 			health_value.text = text
 
@@ -1449,9 +1483,11 @@ func _make_building_body(cell: Vector2i, building: Dictionary, memory: bool) -> 
 	if kind == "research":
 		shape.size.y *= 1.34
 	elif kind == "camp":
-		shape.size.y = SceneDetails.town_hall_height(level)
+		shape.size.y = SceneDetails.town_hall_height(level, minf(mesh.size.x, mesh.size.z))
+	elif kind == "mill":
+		shape.size.y = SceneDetails.SAWMILL_HEIGHT * minf(mesh.size.x, mesh.size.z)
 	elif kind == "mine":
-		shape.size.y = SceneDetails.mine_height(level)
+		shape.size.y = SceneDetails.GoldMine.height(level, minf(mesh.size.x, mesh.size.z))
 	elif kind == "crystal":
 		shape.size.y = SceneDetails.crystal_height(level)
 	elif definition.has("damage") or kind == "watch":
@@ -1615,7 +1651,9 @@ func _upgrade_presentation() -> Dictionary:
 	elif building["kind"] == "watch":
 		effects.append("+1 клетка к радиусу обнаружения")
 	if building["kind"] == "camp":
-		effects.append("превращает ратушу в крепость" if int(job["level"]) == 4 else "открывает следующий технологический уровень")
+		var tier := int(job["level"])
+		effects.append("Новый облик: %s" % definition["tiers"][tier])
+		effects.append("Базовый доход: %d → %d золота/с" % [definition["income_by_level"][tier - 1], definition["income_by_level"][tier]])
 	var duration := float(simulation.upgrade_duration()) / simulation.ticks_per_second
 	view["hint"] = "%s · улучшение [%s]\nЦена: %s   ·   %.1f с" % [
 		definition["name"], hotkey, cost, duration
@@ -1864,6 +1902,9 @@ func _refresh_visibility(alpha: float = 0.0) -> void:
 		if visible_to_player and building["kind"] == "mill":
 			var offset := posmod(cell.x * 17 + cell.y * 11, 34) * 0.1
 			SceneDetails.animate_sawmill(body, seconds + offset)
+		elif visible_to_player and building["kind"] == "mine" and int(building["level"]) >= 3:
+			var mine: SceneDetails.GoldMine = body.get_node("GoldMine")
+			mine.sample(seconds + posmod(cell.x * 17 + cell.y * 11, 61) * 0.1)
 		if not visible_to_player and selected_building == body:
 			selected_building = null
 
@@ -2176,7 +2217,7 @@ func _refresh_game_status() -> void:
 		var seconds := ceili(float(simulation.preparation_ticks - simulation.tick) / simulation.ticks_per_second)
 		$HUD/HunterBlackout/Countdown.text = "Охота начнётся через %d с" % seconds
 	last_hunt_started = hunting
-	$HUD/FocusElf.visible = active_player != 2 and not spectator
+	$HUD/FocusElf.visible = not spectator and not _hunter_blind()
 
 
 func _effect_summary(unit: Unit) -> String:
@@ -2341,32 +2382,15 @@ func _refresh_combat_sounds() -> void:
 			last_tower_audio_tick = simulation.tick
 
 
-func _update_selection_layout(troll_view: bool) -> void:
-	var right := hunter_hud.offset_left
-	if troll_view:
-		right = trade.offset_left
-	elif elf_bag_row.visible:
-		var width := get_viewport().get_visible_rect().size.x
-		var available := width + hunter_hud.offset_left - selection_card.offset_left
-		right = hunter_hud.offset_left - clampf(available * 0.34, 164.0, 258.0)
-		elf_bag_row.offset_left = right
-	if selection_card.offset_right != right:
-		selection_card.offset_right = right
-	var compact := not troll_view and selected_player != 0 and selected_player != 2
-	var row_flags := Control.SIZE_SHRINK_BEGIN if compact else Control.SIZE_FILL
-	$HUD/Selection/Row/Details/Vitals/ManaIcon.visible = compact
-	health_row.size_flags_horizontal = row_flags
-	vitals.size_flags_horizontal = row_flags
-	health_bar.custom_minimum_size.x = 112.0 if compact else 24.0
-	$HUD/Selection/Row/Details/Vitals/Mana.custom_minimum_size.x = 112.0 if compact else 32.0
-
-
 func _elf_panel_action(key: String) -> void:
 	if key in ["hero_skills", "hero_stats"]:
 		_open_tactics("skills" if key == "hero_skills" else "stats")
 		return
 	if key in ["attack_move", "move_order", "stop_order"]:
 		_begin_combat_order(key)
+		return
+	if key == "ping":
+		_begin_order("ping")
 		return
 	if active_player == 2 and key not in ["wolf_menu", "upgrade", "clear_building_queue", "summon_goblins"]:
 		return

@@ -9,6 +9,7 @@ signal sell_requested(slot: int)
 var item: String = ""
 var slot: int = -1
 var tier := 1
+var dock_slot := false
 var accent: Color = Color.WHITE
 var can_drop: Callable
 var icon_view: ArtifactIcon
@@ -49,7 +50,10 @@ func render(key: String, tint: Color, label: String, hint: String, locked: bool,
 
 
 func _apply_style() -> void:
-	var stroke := Color("#79654f") if item.is_empty() else accent.darkened(0.55)
+	if dock_slot:
+		preload("res://view/faction_art.gd").slot_button(self, 1)
+		return
+	var stroke: Color = Color("#79654f") if item.is_empty() else ArtifactIcon.TIER_COLORS[tier - 1].darkened(0.32)
 	add_theme_stylebox_override("normal", _style(Color("#332b2d"), stroke))
 	add_theme_stylebox_override("hover", _style(Color("#514335"), stroke.lightened(0.2)))
 	add_theme_stylebox_override("pressed", _style(Color("#654d37"), stroke))

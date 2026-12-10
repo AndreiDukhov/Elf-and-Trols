@@ -159,6 +159,7 @@ func _mount_match(bots: int, seed_value: int, map_id: String, networked: bool, o
 	match_view.map_seed = seed_value
 	match_view.map_id = map_id
 	match_view.online_match = networked
+	match_view.solo_test_mode = not networked and setup.test_mode.button_pressed
 	match_view.extra_humans = others
 	match_view.starting_player = starting_player
 	match_view.elf_colors = colors

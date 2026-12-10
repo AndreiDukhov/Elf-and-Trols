@@ -1,0 +1,441 @@
+{
+  "asset": {
+    "version": "2.0",
+    "extras": {
+      "AIGC": "{\"Label\":\"1\",\"ContentProducer\":\"91110108MACGQFC964\",\"ProduceID\":\"c0c1540d-37eb-4154-a282-ae6b13ec2484\",\"ReservedCode1\":\"\",\"ContentPropagator\":\"91110108MACGQFC964\",\"PropagateID\":\"c0c1540d-37eb-4154-a282-ae6b13ec2484\",\"ReservedCode2\":\"\"}"
+    }
+  },
+  "scene": 0,
+  "scenes": [
+    {
+      "nodes": [
+        0,
+        1
+      ],
+      "name": "TownHall5"
+    }
+  ],
+  "nodes": [
+    {
+      "mesh": 0,
+      "name": "Castle"
+    },
+    {
+      "mesh": 1,
+      "name": "RoyalStandard"
+    }
+  ],
+  "materials": [
+    {
+      "name": "CastleFinish",
+      "normalTexture": {
+        "index": 0
+      },
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 1
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Castle",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2
+          },
+          "indices": 3,
+          "material": 0
+        }
+      ]
+    },
+    {
+      "name": "RoyalStandard",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 4,
+            "NORMAL": 5,
+            "TEXCOORD_0": 6
+          },
+          "indices": 7,
+          "material": 0,
+          "targets": [
+            {
+              "POSITION": 8
+            },
+            {
+              "POSITION": 9
+            },
+            {
+              "POSITION": 10
+            },
+            {
+              "POSITION": 11
+            }
+          ]
+        }
+      ],
+      "weights": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "extras": {
+        "targetNames": [
+          "Breeze0",
+          "Breeze1",
+          "Breeze2",
+          "Breeze3"
+        ]
+      }
+    }
+  ],
+  "textures": [
+    {
+      "sampler": 0,
+      "source": 0
+    },
+    {
+      "sampler": 0,
+      "source": 1
+    },
+    {
+      "sampler": 0,
+      "source": 2
+    }
+  ],
+  "images": [
+    {
+      "uri": "normal.jpg",
+      "name": "CastleNormal"
+    },
+    {
+      "uri": "albedo.jpg",
+      "name": "CastleAlbedo"
+    },
+    {
+      "uri": "metal_roughness.jpg",
+      "name": "CastleMetal_Roughness"
+    }
+  ],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "componentType": 5126,
+      "count": 119009,
+      "type": "VEC3",
+      "min": [
+        -0.5000000596046448,
+        0.0,
+        -0.4966736435890198
+      ],
+      "max": [
+        0.5000000596046448,
+        0.98016357421875,
+        0.4966736435890198
+      ]
+    },
+    {
+      "bufferView": 1,
+      "componentType": 5126,
+      "count": 119009,
+      "type": "VEC3",
+      "min": [
+        -1.0,
+        -1.0,
+        -1.0
+      ],
+      "max": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "bufferView": 2,
+      "componentType": 5126,
+      "count": 119009,
+      "type": "VEC2",
+      "min": [
+        0.0,
+        0.0
+      ],
+      "max": [
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "bufferView": 3,
+      "componentType": 5125,
+      "count": 575730,
+      "type": "SCALAR"
+    },
+    {
+      "bufferView": 4,
+      "componentType": 5126,
+      "count": 1202,
+      "type": "VEC3",
+      "min": [
+        0.029657363891601562,
+        0.7720947265625,
+        0.015367514453828335
+      ],
+      "max": [
+        0.25445556640625,
+        0.96002197265625,
+        0.12667851150035858
+      ]
+    },
+    {
+      "bufferView": 5,
+      "componentType": 5126,
+      "count": 1202,
+      "type": "VEC3",
+      "min": [
+        -0.9562666416168213,
+        -0.9979026317596436,
+        -0.9996902346611023
+      ],
+      "max": [
+        0.999845564365387,
+        0.9995982050895691,
+        0.9998767375946045
+      ]
+    },
+    {
+      "bufferView": 6,
+      "componentType": 5126,
+      "count": 1202,
+      "type": "VEC2",
+      "min": [
+        0.016845703125,
+        0.021728515625
+      ],
+      "max": [
+        0.9814453125,
+        0.7314453125
+      ]
+    },
+    {
+      "bufferView": 7,
+      "componentType": 5123,
+      "count": 5976,
+      "type": "SCALAR"
+    },
+    {
+      "bufferView": 8,
+      "componentType": 5126,
+      "count": 1202,
+      "type": "VEC3",
+      "min": [
+        -0.0037894893903285265,
+        -0.003650282509624958,
+        -0.010769925080239773
+      ],
+      "max": [
+        0.00314122810959816,
+        0.000595653138589114,
+        0.012992535717785358
+      ]
+    },
+    {
+      "bufferView": 9,
+      "componentType": 5126,
+      "count": 1202,
+      "type": "VEC3",
+      "min": [
+        -0.001042393036186695,
+        -0.002165422309190035,
+        -0.021901696920394897
+      ],
+      "max": [
+        0.00638799462467432,
+        0.0017949874745681882,
+        0.0035739189479500055
+      ]
+    },
+    {
+      "bufferView": 10,
+      "componentType": 5126,
+      "count": 1202,
+      "type": "VEC3",
+      "min": [
+        -0.00314122810959816,
+        -0.0005956531967967749,
+        -0.012992532923817635
+      ],
+      "max": [
+        0.0037894886918365955,
+        0.0036502827424556017,
+        0.010769925080239773
+      ]
+    },
+    {
+      "bufferView": 11,
+      "componentType": 5126,
+      "count": 1202,
+      "type": "VEC3",
+      "min": [
+        -0.00638799462467432,
+        -0.0017949874745681882,
+        -0.0035739196464419365
+      ],
+      "max": [
+        0.0010423932690173388,
+        0.002165422309190035,
+        0.021901696920394897
+      ]
+    },
+    {
+      "bufferView": 12,
+      "componentType": 5126,
+      "count": 43,
+      "type": "SCALAR",
+      "min": [
+        0.0
+      ],
+      "max": [
+        2.799999952316284
+      ]
+    },
+    {
+      "bufferView": 13,
+      "componentType": 5126,
+      "count": 172,
+      "type": "SCALAR",
+      "min": [
+        0.0
+      ],
+      "max": [
+        1.0
+      ]
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 1428108,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 1428108,
+      "byteLength": 1428108,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 2856216,
+      "byteLength": 952072,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 3808288,
+      "byteLength": 2302920,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 6111208,
+      "byteLength": 14424,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 6125632,
+      "byteLength": 14424,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 6140056,
+      "byteLength": 9616,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 6149672,
+      "byteLength": 11952,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 6161624,
+      "byteLength": 14424,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 6176048,
+      "byteLength": 14424,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 6190472,
+      "byteLength": 14424,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 6204896,
+      "byteLength": 14424,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 6219320,
+      "byteLength": 172
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 6219492,
+      "byteLength": 688
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "hall.bin",
+      "byteLength": 6220180
+    }
+  ],
+  "animations": [
+    {
+      "name": "FlagWind",
+      "samplers": [
+        {
+          "input": 12,
+          "output": 13,
+          "interpolation": "LINEAR"
+        }
+      ],
+      "channels": [
+        {
+          "sampler": 0,
+          "target": {
+            "node": 1,
+            "path": "weights"
+          }
+        }
+      ]
+    }
+  ]
+}

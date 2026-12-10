@@ -99,6 +99,23 @@ static func profile(key: String, rings: Array, face: bool = false, folds: float 
 			normals.append(across.cross(down).normalized())
 			if row < rings.size()-1 and side < SIDES:
 				indices.append_array(PackedInt32Array([k,k+SIDES+1,k+1,k+1,k+SIDES+1,k+SIDES+2]))
+	# Independent cap normals keep the sleeve and boot rims crisp, even from above.
+	for row: int in [0,rings.size()-1]:
+		var upward := row == 0
+		var start := vertices.size()
+		var ring: Vector4 = rings[row]
+		var normal := Vector3.UP if upward else Vector3.DOWN
+		vertices.append(Vector3(0,ring.x,ring.w))
+		normals.append(normal)
+		uvs.append(Vector2(0.5,0.5))
+		for side in range(SIDES+1):
+			var p := vertices[row*(SIDES+1)+side]
+			vertices.append(p)
+			normals.append(normal)
+			uvs.append(Vector2(0.5+p.x,0.5+p.z))
+			if side < SIDES:
+				var a := start+side+1
+				indices.append_array(PackedInt32Array([start,a,a+1] if upward else [start,a+1,a]))
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices

@@ -117,7 +117,7 @@ offset_bottom = -15.0
 grow_vertical = 0
 theme_override_styles/panel = SubResource("Card")
 
-[node name="Row" type="HBoxContainer" parent="HUD/Selection"]
+[node name="Row" type="Control" parent="HUD/Selection"]
 theme_override_constants/separation = 14
 
 [node name="Portrait" type="Control" parent="HUD/Selection/Row"]
@@ -126,7 +126,7 @@ size_flags_vertical = 4
 mouse_filter = 2
 script = ExtResource("5")
 
-[node name="Details" type="VBoxContainer" parent="HUD/Selection/Row"]
+[node name="Details" type="Control" parent="HUD/Selection/Row"]
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
 
@@ -135,7 +135,7 @@ theme_override_colors/font_color = Color(0.93, 0.91, 0.82, 1)
 theme_override_font_sizes/font_size = 21
 text = "Нет выделения"
 
-[node name="Health" type="HBoxContainer" parent="HUD/Selection/Row/Details"]
+[node name="Health" type="Control" parent="HUD/Selection/Row/Details"]
 theme_override_constants/separation = 10
 
 [node name="Heart" type="Control" parent="HUD/Selection/Row/Details/Health"]
@@ -156,7 +156,7 @@ theme_override_styles/fill = SubResource("HealthFill")
 theme_override_colors/font_color = Color(0.72, 0.87, 0.76, 1)
 theme_override_font_sizes/font_size = 14
 
-[node name="Vitals" type="HBoxContainer" parent="HUD/Selection/Row/Details"]
+[node name="Vitals" type="Control" parent="HUD/Selection/Row/Details"]
 theme_override_constants/separation = 10
 
 [node name="ManaIcon" type="Control" parent="HUD/Selection/Row/Details/Vitals"]

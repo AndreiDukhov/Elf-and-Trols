@@ -3,7 +3,10 @@ extends Control
 const ATLAS := preload("res://view/artifact_atlas.png")
 # Bounds follow the painted rows, including the taller legendary row.
 const ROWS := [0.0, 0.199, 0.398, 0.594, 0.778, 1.0]
-const TIER_COLORS := [Color("#8b8b82"), Color("#70b490"), Color("#74aada"), Color("#bb89df"), Color("#ffd079")]
+const TIER_COLORS := [Color("#e2e4e6"), Color("#65d587"), Color("#ffc44d"), Color("#b37bff"), Color("#ed9aff")]
+const LIGHT_COLORS := [Color("#ffffff"), Color("#b8ffbd"), Color("#fff1a4"), Color("#e8cbff"), Color("#ffde87")]
+const RARITY := preload("res://view/artifact_rarity.gdshader")
+static var _finishes: Dictionary = {}
 const CELLS := {
 	"claws": 0,
 	"jagged_spear": 1, "sunder_spear": 1, "mountain_bane": 1,
@@ -39,7 +42,18 @@ var tier := 1
 func configure(key: String, _tint: Color, rank: int = 1) -> void:
 	item = key
 	tier = clampi(rank, 1, TIER_COLORS.size())
-	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if CELLS.has(item):
+		var row := int(CELLS[item]) / 5
+		var cache_key := Vector2i(tier, row)
+		if not _finishes.has(cache_key):
+			var finish := ShaderMaterial.new()
+			finish.shader = RARITY
+			finish.set_shader_parameter("shadow_tint", TIER_COLORS[tier - 1])
+			finish.set_shader_parameter("light_tint", LIGHT_COLORS[tier - 1])
+			finish.set_shader_parameter("row_bounds", Vector2(ROWS[row], ROWS[row + 1]))
+			_finishes[cache_key] = finish
+		material = _finishes[cache_key]
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	queue_redraw()
 
 
@@ -54,7 +68,7 @@ func _draw() -> void:
 	var side := minf(size.x, size.y)
 	var frame := Rect2((size - Vector2.ONE * side) * 0.5, Vector2.ONE * side).grow(-2.0)
 	draw_texture_rect_region(ATLAS, frame, uv.grow(-1.5))
-	draw_rect(frame, TIER_COLORS[tier - 1].darkened(0.24), false, 1.0)
+	draw_rect(frame, TIER_COLORS[tier - 1].darkened(0.24), false, 1.7)
 	for pip: int in range(tier):
 		var pos := frame.position + Vector2(4 + pip * 4, frame.size.y - 4)
 		draw_circle(pos, 2.2, Color("#221b1d"))

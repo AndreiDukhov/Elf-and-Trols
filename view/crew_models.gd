@@ -1,6 +1,9 @@
 extends RefCounted
 
 const Details := preload("res://view/scene_details.gd")
+const Character := preload("res://view/character_mesh.gd")
+const Surface := preload("res://view/model_surface.gd")
+const Finish := Surface.Finish
 const SKIN := Color("#d3aa88")
 const LEATHER := Color("#664b3b")
 const DARK_IRON := Color("#303e48")
@@ -57,12 +60,11 @@ static func make_raid(parent: Node3D, amount: int, tier: int) -> Node3D:
 		Details._frustum(torso, Vector3(0, 0.115, 0), 0.105, 0.132, 0.29, vest, 6).scale.z = 0.75
 		var skin := Color("#9ba869")
 		var head := _mount(torso, Vector3(0, 0.327, -0.044), "GoblinHead")
-		Details._ellipsoid(head, Vector3.ZERO, Vector3(0.202, 0.162, 0.172), skin)
+		Character.face(head, Vector3(0.197, 0.180, 0.175), skin, true)
 		Details._frustum(head, Vector3(0, 0.067, 0.012), 0.029, 0.110, 0.118, DARK_IRON if tier == 6 else WOOD, 6)
 		for side: int in [-1, 1]:
 			var ear := Details._frustum(head, Vector3(side * 0.124, 0.016, 0), 0.005, 0.037, 0.131, skin, 4)
 			ear.rotation.z = -side * 1.02
-			Details._box(head, Vector3(side * 0.046, -0.014, -0.076), Vector3(0.028, 0.019, 0.023), Color("#e8bf68"))
 		var weapon := _hand(rig, PROFILES["Goblin"], 1, "RaidBlade")
 		_blade(weapon, 0.27, 0.068, BRASS if tier == 6 else STEEL)
 	return troop
@@ -104,7 +106,7 @@ static func _jointed_model(parent: Node3D, model: String, profile: Dictionary) -
 static func _joiner(rig: Node3D, team: Color, profile: Dictionary) -> void:
 	var torso: Node3D = rig.get_meta("torso")
 	_human_limbs(rig, profile, Color("#b39973"), Color("#524437"), 0.112)
-	Details._ellipsoid(torso, Vector3(0, 0.14, 0.006), Vector3(0.42, 0.37, 0.29), team.lerp(LEATHER, 0.40))
+	Character.piece(torso,Vector3(0,0.15,0.006),Vector3(0.41,0.43,0.27),"jerkin",team.lerp(LEATHER,0.56),Finish.LINEN)
 	var apron := _mount(torso, Vector3(0, 0.08, -0.151), "LeatherApron")
 	_panel(apron, Vector3.ZERO, 0.25, 0.49, [Vector2(-0.31, 0.50), Vector2(0.31, 0.50),
 		Vector2(0.51, -0.46), Vector2(0.35, -0.51), Vector2(-0.52, -0.47)], LEATHER)
@@ -129,8 +131,7 @@ static func _joiner(rig: Node3D, team: Color, profile: Dictionary) -> void:
 static func _artificer(rig: Node3D, team: Color, profile: Dictionary) -> void:
 	var torso: Node3D = rig.get_meta("torso")
 	_human_limbs(rig, profile, DARK_IRON, LEATHER, 0.091)
-	var coat := Details._frustum(torso, Vector3(0, 0.155, 0.03), 0.146, 0.173, 0.56, team.darkened(0.24), 6)
-	coat.scale.z = 0.70
+	Character.piece(torso,Vector3(0,0.155,0.02),Vector3(0.33,0.57,0.25),"jerkin",team.lerp(LEATHER,0.64),Finish.LEATHER)
 	_panel(torso, Vector3(0, 0.19, -0.106), 0.235, 0.55, [Vector2(-0.37, 0.45), Vector2(0, 0.52),
 		Vector2(0.37, 0.40), Vector2(0.52, -0.48), Vector2(-0.48, -0.46)], Color("#a97c4b"))
 	for side: int in [-1, 1]:
@@ -160,14 +161,15 @@ static func _artificer(rig: Node3D, team: Color, profile: Dictionary) -> void:
 static func _militia(rig: Node3D, team: Color, profile: Dictionary) -> void:
 	var torso: Node3D = rig.get_meta("torso")
 	_human_limbs(rig, profile, Color("#afac91"), Color("#685745"), 0.079)
-	var tunic := Details._frustum(torso, Vector3(0, 0.17, 0), 0.151, 0.181, 0.52, team.darkened(0.23), 6)
-	tunic.scale.z = 0.70
+	Character.piece(torso, Vector3(0,0.19,0), Vector3(0.35,0.41,0.215),"jerkin",team.lerp(Color("#807459"),0.55),Finish.LINEN)
+	Character.piece(torso, Vector3(0,-0.027,0),Vector3(0.35,0.27,0.22),"skirt",team.lerp(LEATHER,0.57),Finish.LINEN)
 	_panel(torso, Vector3(0, -0.078, -0.094), 0.28, 0.29, [Vector2(-0.50, 0.50), Vector2(0.50, 0.50),
 		Vector2(0.47, -0.43), Vector2(0.08, -0.50), Vector2(0, -0.18), Vector2(-0.09, -0.50), Vector2(-0.48, -0.43)], team.lightened(0.28))
 	var mantle := Details._ellipsoid(torso, Vector3(-0.065, 0.327, 0.020), Vector3(0.40, 0.11, 0.28), team.darkened(0.39))
 	mantle.rotation.z = 0.26
 	var head := _face(torso, Vector3(0, 0.479, -0.039), Vector3(0.173, 0.222, 0.18))
-	Details._frustum(head, Vector3(0, 0.097, 0.044), 0.015, 0.121, 0.27, team.darkened(0.34), 7).rotation.x = 0.32
+	var hood := Details._ellipsoid(head,Vector3(0,0.060,0.019),Vector3(0.183,0.143,0.185),team.lerp(LEATHER,0.65))
+	Surface.paint(hood,Finish.LINEN)
 	for side: int in [-1, 1]:
 		Details._ellipsoid(head, Vector3(side * 0.085, 0.016, 0.019), Vector3(0.068, 0.205, 0.19), team.darkened(0.34))
 	var spear := _hand(rig, profile, 1, "Spear")
@@ -186,7 +188,7 @@ static func _militia(rig: Node3D, team: Color, profile: Dictionary) -> void:
 static func _swordsman(rig: Node3D, team: Color, profile: Dictionary) -> void:
 	var torso: Node3D = rig.get_meta("torso")
 	_human_limbs(rig, profile, DARK_IRON, DARK_IRON.darkened(0.17), 0.113)
-	Details._frustum(torso, Vector3.UP * 0.15, 0.229, 0.156, 0.351, DARK_IRON, 6).scale.z = 0.68
+	Character.piece(torso,Vector3.UP*0.15,Vector3(0.46,0.45,0.29),"jerkin",STEEL,Finish.MAIL)
 	var chest := _panel(torso, Vector3(0, 0.258, -0.126), 0.415, 0.316, [Vector2(-0.41, 0.47), Vector2(0, 0.26),
 		Vector2(0.43, 0.47), Vector2(0.35, -0.27), Vector2(0, -0.51), Vector2(-0.34, -0.29)], STEEL, 0.062)
 	chest.rotation.x += 0.16
@@ -254,7 +256,7 @@ static func _siege_knight(rig: Node3D, team: Color, profile: Dictionary, guardia
 	var trim := BRASS.lightened(0.27) if guardian else STEEL
 	_mech_legs(rig, profile, trim, false)
 	var armor := _mount(frame, Vector3(0, 0.30, -0.020), "KnightArmor")
-	Details._frustum(armor, Vector3.ZERO, 0.34, 0.21, 0.47, DARK_IRON, 6).scale.z = 0.72
+	Character.piece(armor,Vector3.ZERO,Vector3(0.69,0.49,0.43),"jerkin",DARK_IRON.lightened(0.15),Finish.IRON)
 	_panel(armor, Vector3(0, 0.032, -0.184), 0.59, 0.53, [Vector2(-0.44, 0.48), Vector2(0, 0.29), Vector2(0.44, 0.48),
 		Vector2(0.49, 0.13), Vector2(0.24, -0.38), Vector2(0, -0.51), Vector2(-0.23, -0.38), Vector2(-0.49, 0.13)], STEEL, 0.14)
 	Details._beam(armor, Vector3(0, 0.18, -0.272), Vector3(0, -0.20, -0.254), 0.058, team.lightened(0.19))
@@ -301,11 +303,10 @@ static func _human_limbs(rig: Node3D, profile: Dictionary, sleeves: Color, pants
 	var shin: float = profile["hip"] - knee
 	var elbow: float = profile["elbow"]
 	for index: int in range(2):
-		Details._frustum(legs[index], Vector3.DOWN * knee * 0.48, width * 0.58, width * 0.43, knee, pants, 7)
-		Details._frustum(knees[index], Vector3.DOWN * shin * 0.44, width * 0.49, width * 0.46, shin * 0.87, LEATHER.darkened(0.23), 7)
-		Details._ellipsoid(knees[index], Vector3(0, -shin + 0.054, -0.034), Vector3(width * 1.06, 0.108, width * 1.49), DARK_IRON)
-		Details._frustum(arms[index], Vector3.DOWN * elbow * 0.44, width * 0.56, width * 0.43, elbow * 1.11, sleeves, 7)
-		Details._frustum(elbows[index], Vector3.DOWN * elbow * 0.37, width * 0.43, width * 0.38, elbow * 0.78, LEATHER, 7)
+		Character.piece(legs[index], Vector3.DOWN*knee*0.49, Vector3(width*1.24,knee*1.05,width*1.26),"thigh",pants,Finish.LINEN)
+		Character.piece(knees[index],Vector3(0,-shin*0.49,-0.01),Vector3(width*1.27,shin,width*1.75),"boot",LEATHER.darkened(0.18),Finish.LEATHER)
+		Character.piece(arms[index],Vector3.DOWN*elbow*0.44,Vector3(width*1.19,elbow*1.09,width*1.20),"sleeve",sleeves,Finish.LINEN)
+		Character.piece(elbows[index],Vector3.DOWN*elbow*0.38,Vector3(width*0.91,elbow*0.80,width*0.93),"vambrace",LEATHER,Finish.LEATHER)
 		Details._ellipsoid(elbows[index], Vector3.DOWN * elbow * 0.83, Vector3(width * 0.74, width * 0.93, width * 0.78), SKIN)
 
 
@@ -333,11 +334,9 @@ static func _mech_legs(rig: Node3D, profile: Dictionary, metal: Color, loader: b
 
 static func _face(parent: Node3D, at: Vector3, size: Vector3) -> Node3D:
 	var head := _mount(parent, at, "Head")
-	Details._ellipsoid(head, Vector3.ZERO, size, SKIN)
-	for side: int in [-1, 1]:
-		Details._ellipsoid(head, Vector3(side * size.x * 0.46, 0, 0.002), Vector3(0.049, 0.079, 0.044), SKIN)
-		Details._box(head, Vector3(side * size.x * 0.23, 0.014, -size.z * 0.45), Vector3(0.028, 0.017, 0.022), DARK_IRON)
-	Details._box(head, Vector3(0, -0.017, -size.z * 0.49), Vector3(0.034, 0.044, 0.044), SKIN.lightened(0.10))
+	Character.face(head,size,SKIN,false)
+	for side: int in [-1,1]:
+		Details._ellipsoid(head,Vector3(side*size.x*0.48,-0.004,0),Vector3(0.027,0.048,0.033),SKIN)
 	return head
 
 
@@ -370,8 +369,16 @@ static func _panel(parent: Node3D, at: Vector3, width: float, height: float, poi
 
 
 static func _piston(parent: Node3D, end: Vector3, width: float, tint: Color) -> void:
-	Details._beam(parent, Vector3.ZERO, end * 0.73, width * 1.25, DARK_IRON)
-	Details._beam(parent, end * 0.62, end, width * 0.61, STEEL)
+	var barrel := Details._frustum(parent,end*0.365,width*0.65,width*0.65,end.length()*0.73,DARK_IRON,14)
+	barrel.quaternion = Quaternion(Vector3.UP,end.normalized())
+	Surface.paint(barrel,Finish.IRON)
+	var rod := Details._frustum(parent,end*0.81,width*0.31,width*0.31,end.length()*0.38,STEEL,14)
+	rod.quaternion = barrel.quaternion
+	Surface.paint(rod,Finish.IRON)
+	for fraction: float in [0.09,0.60,0.70]:
+		var collar := Details._frustum(parent,end*fraction,width*0.73,width*0.73,width*0.30,tint,12)
+		collar.quaternion = barrel.quaternion
+		Surface.paint(collar,Finish.IRON)
 	Details._box(parent, end * 0.34, Vector3(width * 1.45, width * 1.08, width * 1.33), tint)
 
 

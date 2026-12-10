@@ -9,6 +9,7 @@ signal cancelled()
 
 var networked := false
 var solo_participants: SpinBox
+var test_mode := CheckBox.new()
 var _solo_row: HBoxContainer
 var _color_options: OptionButton
 var _submitted := false
@@ -73,6 +74,9 @@ func configure(presets: Dictionary) -> void:
 	solo_participants.max_value = 7
 	solo_participants.value = 3
 	_solo_row.add_child(solo_participants)
+	test_mode.text = "Тестовый режим"
+	test_mode.tooltip_text = "Все участники, включая ботов, начнут матч с полным запасом золота, древесины и кристаллов."
+	content.add_child(test_mode)
 
 	var map_header := HBoxContainer.new()
 	content.add_child(map_header)
@@ -116,6 +120,8 @@ func configure(presets: Dictionary) -> void:
 func open(is_networked: bool, is_host: bool = false) -> void:
 	networked = is_networked
 	_solo_row.visible = not networked
+	test_mode.visible = not networked
+	test_mode.set_pressed_no_signal(false)
 	_title.text = "Голосование перед матчем" if networked else "Локальный матч"
 	_confirm.text = "Подтвердить голос" if networked else "Начать матч"
 	_back.text = "Назад" if not networked else ("Отменить запуск" if is_host else "Покинуть лобби")
