@@ -3,6 +3,8 @@ extends PanelContainer
 const MatchState := preload("res://simulation/match_state.gd")
 const Icon := preload("res://view/rts_icon.gd")
 const StoneSkin := preload("res://view/stone_skin.gd")
+const HumanMenu := preload("res://view/human_menu.gd")
+const HumanChoice := preload("res://view/human_choice.gd")
 
 signal action(command: String, option: String)
 
@@ -14,6 +16,10 @@ var title: Label
 var stat_switch: Button
 var grid: GridContainer
 var choices: Dictionary = {}
+var scrolling: ScrollContainer
+var close := Button.new()
+var emblem := Icon.new()
+var balances: Dictionary = {}
 @onready var bindings: Node = get_node("/root/PlayerSettings")
 
 const TITLES := {
@@ -35,6 +41,9 @@ func configure(simulation: MatchState) -> void:
 	add_child(box)
 	var header := HBoxContainer.new()
 	box.add_child(header)
+	emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	emblem.custom_minimum_size = Vector2(34, 34)
+	header.add_child(emblem)
 	title = Label.new()
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_font_size_override("font_size", 19)
@@ -44,12 +53,12 @@ func configure(simulation: MatchState) -> void:
 	stat_switch.focus_mode = Control.FOCUS_NONE
 	stat_switch.pressed.connect(_switch_stat_mode)
 	header.add_child(stat_switch)
-	var close := Button.new()
 	close.text = "×"
+	close.tooltip_text = "Закрыть"
 	close.focus_mode = Control.FOCUS_NONE
 	close.pressed.connect(close_panel)
 	header.add_child(close)
-	var scrolling := ScrollContainer.new()
+	scrolling = ScrollContainer.new()
 	scrolling.custom_minimum_size = Vector2(0, 205)
 	scrolling.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(scrolling)
@@ -59,6 +68,7 @@ func configure(simulation: MatchState) -> void:
 	grid.add_theme_constant_override("h_separation", 6)
 	grid.add_theme_constant_override("v_separation", 6)
 	scrolling.add_child(grid)
+	get_viewport().size_changed.connect(_fit_menu)
 	hide()
 
 
@@ -120,12 +130,69 @@ func open_panel(next_mode: String, player_id: int, building_anchor: Vector2i = V
 	if mode == "skills" and player == 2:
 		for key: String in state.content["hero"]["passives"]:
 			_add_choice(key, true)
+	_style_menu()
+	_fit_menu()
+	scrolling.scroll_vertical = 0
 	show()
 	refresh()
 
 
+func _style_menu() -> void:
+	var human := player != 2
+	add_theme_stylebox_override("panel", HumanMenu.plate("panel") if human else StoneSkin.panel(12))
+	emblem.visible = human
+	emblem.show_mark({
+		"build": "build", "research": "study", "infantry": "barracks", "engineers": "repair",
+		"woodcutters": "mill", "specialize": "tower", "champions": "champion", "elf_shop": "elf_shop"
+	}.get(mode, "study"))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if human else HORIZONTAL_ALIGNMENT_LEFT
+	close.custom_minimum_size = Vector2(34, 34)
+	close.text = "" if human else "×"
+	close.icon = Icon.roster_image("cancel_order") if human else null
+	close.add_theme_constant_override("icon_max_width", 26)
+	for style: String in ["normal", "hover", "disabled", "pressed"]:
+		if human:
+			close.add_theme_stylebox_override(style, HumanMenu.plate(style))
+		else:
+			close.remove_theme_stylebox_override(style)
+
+
+func _fit_menu() -> void:
+	if mode.is_empty():
+		return
+	var screen := get_viewport_rect().size
+	var human := player != 2
+	var menu_width := minf(610 if human else 426, screen.x - 28)
+	grid.columns = 2 if menu_width >= 420 else 1
+	var rows := ceili(float(choices.size()) / grid.columns)
+	var dock_scale := minf(screen.x / 2172.0, screen.y / 1200.0)
+	var space := maxf(64, screen.y - dock_scale * 360 - 140)
+	var row_height := clampi(floori((space + 6) / maxi(1, rows)) - 6, 48, 58)
+	for choice: Button in choices.values():
+		if choice is HumanChoice:
+			choice.fit_height(row_height)
+	var content_height := rows * (row_height + 6 if human and mode != "skills" else 60) - 6
+	scrolling.custom_minimum_size.y = minf(space, maxi(0, content_height) if human else 205)
+	offset_left = -menu_width - 14
+	offset_bottom = offset_top + scrolling.custom_minimum_size.y + (68 if human else 66)
+
+
+func _choice_icon(key: String) -> String:
+	match mode:
+		"woodcutters", "engineers", "infantry":
+			return Icon.crew_portrait({"woodcutters": "woodcutter", "engineers": "engineer", "infantry": "infantry"}[mode], int(key))
+		"champions":
+			return "champion"
+		"research":
+			return "study:" + key
+		"elf_shop":
+			return "supply:" + key
+	return key
+
+
 func _add_choice(key: String, learn: bool) -> void:
-	var button := Button.new()
+	var card := player != 2 and mode != "skills"
+	var button := HumanChoice.new() if card else Button.new()
 	button.focus_mode = Control.FOCUS_NONE
 	button.custom_minimum_size = Vector2(0, 54)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -135,23 +202,10 @@ func _add_choice(key: String, learn: bool) -> void:
 	grid.add_child(button)
 	var id := "+" + key if learn else key
 	choices[id] = button
-	if mode == "build":
-		var definition: Dictionary = state.content["buildings"][key]
-		var mark := Icon.new()
-		mark.position = Vector2(6, 11)
-		mark.size = Vector2(25, 29)
-		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		button.add_child(mark)
-		mark.show_mark("tower" if definition.has("damage") or key == "watch" else (key if key in ["wall", "gate"] else "camp"))
-		button.alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	if mode == "elf_shop":
-		var mark := Icon.new()
-		mark.position = Vector2(6, 9)
-		mark.size = Vector2(28, 32)
-		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		mark.show_mark(state.content["elf_supplies"][key]["icon"])
-		button.add_child(mark)
-		button.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if button is HumanChoice:
+		button.setup(_choice_icon(key))
+	elif player != 2:
+		HumanMenu.button(button)
 	if mode == "skills" and not learn:
 		var mark := Icon.new()
 		mark.position = Vector2(6, 7)
@@ -190,28 +244,32 @@ func refresh() -> void:
 	elif mode == "stat_shop":
 		stat_switch.text = "За очки"
 	title.text = heading
+	balances = {"gold": state.gold[player], "wood": state.wood[player], "crystals": state.crystals[player]}
+	var tech := state.tech_level(player) if mode == "build" else 0
 	for id: String in choices:
 		var button: Button = choices[id]
 		var key := id.trim_prefix("+")
-		button.disabled = false
 		match mode:
 			"build":
 				var definition: Dictionary = state.content["buildings"][key]
 				var tier := int(definition.get("tech", 0))
-				var available := state.tech_level(player) >= tier
-				var cost := "%d з.  ·  %d др.  ·  %d кр." % [
-					int(definition["cost"]), int(definition.get("wood_cost", 0)), int(definition.get("crystal_cost", 0))
-				]
-				button.text = "%s\n%s" % [definition["name"], cost if available else "Ратуша %d" % tier]
+				var price := state._price(definition)
+				var cost := _price_text(price)
+				var shortage := state.resource_shortage(player, price)
+				button.disabled = tech < tier
+				var lock := "Нужна ратуша Т%d" % tier if button.disabled else ""
+				(button as HumanChoice).offer(definition["name"], price, balances, lock)
 				var description: String = definition.get("description", "")
 				var width := int(definition["size"])
 				var depth := int(definition.get("depth", width))
 				var requirement := "\nТребуется ратуша уровня %d." % tier if tier > 0 else ""
-				button.tooltip_text = "%s\n%s\nЦена: %s   ·   %d×%d клетки\nСтроительство: %.1f с после подхода%s" % [
+				var hint := "%s\n%s\nЦена: %s   ·   %d×%d клетки\nСтроительство: %.1f с после подхода%s" % [
 					definition["name"], description, cost, width, depth,
 					float(state.construction_ticks) / state.ticks_per_second, requirement
 				]
-				button.modulate = Color.WHITE if available else Color("#98a9a3")
+				if not shortage.is_empty():
+					hint += "\n" + shortage
+				button.tooltip_text = hint
 			"skills":
 				_update_ability_button(button, key, id.begins_with("+"))
 			"stats", "stat_shop":
@@ -270,23 +328,29 @@ func refresh() -> void:
 				_job_button(button, tier["name"], description, "hire_engineer", key)
 
 
+func _price_text(price: Dictionary) -> String:
+	var resources := PackedStringArray()
+	for resource: String in ["gold", "wood", "crystals"]:
+		if int(price.get(resource, 0)) > 0:
+			var suffix: String = {"gold": "з.", "wood": "др.", "crystals": "кр."}[resource]
+			resources.append("%d %s" % [price[resource], suffix])
+	return " · ".join(resources) if not resources.is_empty() else "Бесплатно"
+
+
 func _job_button(button: Button, name: String, description: String, action: String, key: String) -> void:
 	var job := state.building_order_info(player, anchor, action, key)
 	var reason: String = job["error"]
-	var cost := ""
-	if job.has("price"):
-		var price: Dictionary = job["price"]
-		var resources := PackedStringArray()
-		for resource: String in ["gold", "wood", "crystals"]:
-			if int(price[resource]) > 0:
-				var suffix: String = {"gold": "з.", "wood": "др.", "crystals": "кр."}[resource]
-				resources.append("%d %s" % [price[resource], suffix])
-		cost = " · ".join(resources)
+	var cost := _price_text(job["price"]) if job.has("price") else ""
 	var details := cost if reason.is_empty() else reason
-	button.text = "%s\n%s" % [name, details]
-	button.tooltip_text = "%s\n%s\n%s" % [name, description, details]
+	if button is HumanChoice:
+		var lock := "" if job.get("shortage") == reason else reason
+		button.offer(name, job.get("price", {}), balances, lock)
+	else:
+		button.text = "%s\n%s" % [name, details]
+	var hint := "%s\n%s\n%s" % [name, description, details]
 	if not reason.is_empty() and not cost.is_empty():
-		button.tooltip_text += "\n" + cost
+		hint += "\n" + cost
+	button.tooltip_text = hint
 	button.disabled = not reason.is_empty()
 
 

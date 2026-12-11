@@ -1,6 +1,8 @@
 extends RefCounted
 
 const Art := preload("res://view/faction_art.gd")
+const HumanMenu := preload("res://view/human_menu.gd")
+const RtsIcon := preload("res://view/rts_icon.gd")
 # Artwork coordinates are shared by both reference sheets, including the transparent crests.
 const SELECTION := Vector2(414,204)
 const FRAME_BASELINES := [530.0,544.0]
@@ -103,9 +105,27 @@ func configure(match_view) -> void:
 		grid.add_theme_constant_override("v_separation",9)
 		for button: Button in grid.get_children():
 			_size_cell(button,94)
-	for button: Button in commands.building_actions.values():
+	for key: String in commands.building_actions:
+		var button: Button = commands.building_actions[key]
 		button.custom_minimum_size.y = 34
 		button.add_theme_font_size_override("font_size",23)
+		if game.active_player != 2:
+			HumanMenu.button(button, key)
+			button.custom_minimum_size.y = 48
+			button.add_theme_font_size_override("font_size", 21)
+	if game.active_player != 2:
+		var menu_theme := HumanMenu.theme()
+		game.settings.theme = menu_theme
+		game.tactics.theme = menu_theme
+		game.hunter_hud.theme = menu_theme
+		hud.get_node("Result").add_theme_stylebox_override("panel", HumanMenu.plate("panel"))
+		HumanMenu.button(hud.get_node("Result/Content/Menu"))
+		var menu := hud.get_node("MatchMenu/Center/Card") as PanelContainer
+		menu.add_theme_stylebox_override("panel", HumanMenu.plate("panel"))
+		HumanMenu.button(hud.get_node("MenuButton"))
+		for child in menu.get_node("Content").get_children():
+			if child is Button:
+				HumanMenu.button(child)
 	commands.actions["remove"]["button"].reparent(rail,false)
 	commands.actions["ping"]["button"].reparent(rail,false)
 	commands.combat_cells["hero_stats"]["button"].reparent(rail,false)
@@ -251,8 +271,8 @@ func fit() -> void:
 	queue_layout = -1
 
 
-func _skin_button(button: Button, tile_index: int) -> void:
-	var image := Art.tile(faction,tile_index)
+func _skin_button(button: Button, tile_index: int, artwork: Texture2D = null) -> void:
+	var image := artwork if artwork != null else Art.tile(faction,tile_index)
 	button.add_theme_stylebox_override("normal",Art.frame(image))
 	button.add_theme_stylebox_override("disabled",Art.frame(image,Color("#887e70")))
 	button.add_theme_stylebox_override("hover",Art.frame(image,Color(1.34,1.22,1.08)))
@@ -271,6 +291,9 @@ func _skin_actions(troll: bool) -> void:
 		_paint_cell(hud.combat_cells[key],{"move_order":0,"attack_move":1,"stop_order":2,"hero_skills":6,"hero_stats":12}[key])
 	for key: String in hud.actions:
 		_paint_cell(hud.actions[key],{"build":0,"repair":4,"remove":12,"ping":13}[key])
+	if not troll:
+		hud.actions["build"]["icon"].artwork = RtsIcon.roster_image("build")
+		hud.actions["repair"]["icon"].artwork = RtsIcon.roster_image("mend")
 	var buttons: Array = [rail_buttons[0],rail_buttons[1],hud.actions["remove"]["button"],
 		hud.combat_cells["hero_stats"]["button"],hud.actions["ping"]["button"],rail_buttons[2]]
 	for i in range(buttons.size()):
@@ -280,7 +303,8 @@ func _skin_actions(troll: bool) -> void:
 		if button.get_child_count()>0:
 			_size_cell(button,side)
 		_local(button,Rect2(2,2+row*55,54,side))
-		_skin_button(button,10+row)
+		var demolish: bool = not troll and button == hud.actions["remove"]["button"]
+		_skin_button(button,10+row, RtsIcon.roster_image("demolish") if demolish else null)
 		if button.get_child_count()>0:
 			button.get_child(0).hide()
 
@@ -302,7 +326,7 @@ func refresh() -> void:
 		queue_layout = layout
 		var text: Label = game.selection_stats
 		_inside_card(text,Rect2(680,278,474,30) if player else Rect2(682,356,471,44 if queue else 129))
-		text.max_lines_visible = 1 if player else (2 if queue else 5)
+		text.max_lines_visible = 1 if player or queue else 5
 		text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if player else HORIZONTAL_ALIGNMENT_LEFT
 		_inside_card(game.building_queue,Rect2(685,403,461,91))
 		var stat_y := 427 if faction == 1 else 421

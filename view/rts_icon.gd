@@ -4,6 +4,19 @@ const FactionArt := preload("res://view/faction_art.gd")
 
 const ROSTER := preload("res://view/roster_resources.png")
 const COMPANY := preload("res://view/hud_art/company_portraits.jpg")
+const BUILDINGS := preload("res://view/hud_art/human_buildings.png")
+const ORDERS := preload("res://view/hud_art/human_orders.png")
+const ORDER_TILES := [
+	"study:damage", "study:rate", "study:armor", "study:repair", "study:economy",
+	"study:range", "study:resist", "study:arcane_unlock", "study:poison_unlock", "hero_skills",
+	"cannon", "frost", "fire", "arcane", "poison",
+	"supply:heal", "supply:mana", "supply:ward", "supply:tools", "supply:wind",
+	"supply:mist", "supply:haste", "supply:renewal", "mend", "demolish"
+]
+const BUILDING_TILES := [
+	"camp", "gate", "tower", "wall", "mine", "mill", "crystal", "barracks",
+	"repair", "watch", "research", "elf_shop", "build", "upgrade", "study", "cancel_order"
+]
 const COMPANY_TILES := {
 	"engineer_1": Vector2i(0, 0), "engineer_2": Vector2i(1, 0), "engineer_3": Vector2i(2, 0),
 	"wolf": Vector2i(0, 1), "goblin_wave": Vector2i(1, 1), "champion": Vector2i(2, 1),
@@ -252,18 +265,31 @@ static func roster_image(key: String) -> AtlasTexture:
 		return _portraits[key]
 	var sheet: Texture2D
 	var cell: Vector2i
+	var columns := 3
 	if TILES.has(key):
 		sheet = ROSTER
 		cell = TILES[key]
 	elif COMPANY_TILES.has(key):
 		sheet = COMPANY
 		cell = COMPANY_TILES[key]
+	elif key in BUILDING_TILES or key in ORDER_TILES:
+		var building := key in BUILDING_TILES
+		sheet = BUILDINGS if building else ORDERS
+		columns = 4 if building else 5
+		var index := BUILDING_TILES.find(key) if building else ORDER_TILES.find(key)
+		cell = Vector2i(index % columns, floori(float(index) / columns))
 	else:
 		return null
-	var side := sheet.get_size().x / 3.0
+	var side := sheet.get_size().x / columns
 	var image := AtlasTexture.new()
 	image.atlas = sheet
-	image.region = Rect2(Vector2(cell) * side, Vector2.ONE * side).grow(-2.0)
+	var region := Rect2(Vector2(cell) * side, Vector2.ONE * side)
+	if sheet == ORDERS:
+		# The painted rows in the source atlas have slightly uneven boundaries.
+		const EDGES := [0, 250, 500, 751, 991, 1254]
+		region.position.y = EDGES[cell.y]
+		region.size.y = EDGES[cell.y + 1] - region.position.y
+	image.region = region.grow(-2.0)
 	image.filter_clip = true
 	_portraits[key] = image
 	return image

@@ -906,7 +906,7 @@ func _refresh_elf_bag(cell: Vector2i) -> void:
 		var hotkey: String = preferences.binding_label("item_%d" % slot)
 		button.disabled = item.is_empty()
 		button.tooltip_text = "Свободная ячейка · %s" % hotkey if item.is_empty() else "%s · %s\n%s" % [item["name"], hotkey, item["description"]]
-		icon.show_mark(item.get("icon", ""))
+		icon.show_mark("" if item.is_empty() else "supply:" + str(items[slot]))
 
 
 func _refresh_view(alpha: float) -> void:
@@ -1310,9 +1310,10 @@ func _show_building_card() -> void:
 		stats = "Лесорубы %d/%d" % [simulation.forestry.staff(anchor), simulation.forestry.capacity(simulation)]
 	elif kind == "repair":
 		stats += "\nИнженеры %d/3 · доступен T%d" % [simulation.engineer_count(int(building["owner"]), true), building["level"]]
-	if building["owner"] == active_player and simulation.supports_rally(building) and not building.has("rally"):
+	var queued: bool = building["owner"] == active_player and (simulation.upgrades.has(anchor) or simulation.building_orders.has(anchor))
+	if building["owner"] == active_player and not queued and simulation.supports_rally(building) and not building.has("rally"):
 		stats += " · %s — точка сбора" % preferences.binding_label("order")
-	if building["owner"] == active_player and not simulation.upgrades.has(anchor) and not simulation.building_orders.has(anchor):
+	if building["owner"] == active_player and not queued:
 		var upgrade := simulation.building_order_info(active_player, anchor, "upgrade_building")
 		if upgrade.has("price"):
 			stats += "   ·   След. уровень %s" % _upgrade_price_text(upgrade["price"])
@@ -1337,6 +1338,8 @@ func _show_building_card() -> void:
 		stats += "\nУрон %.1f · %.1f кл. · интервал %.2f с" % [data["damage"], data["range"], data["interval"]]
 	elif kind == "watch":
 		stats += "\nОбнаружение %.0f кл." % simulation.watch_sight(building)
+	if queued:
+		stats = stats.replace("\n", " · ")
 	_set_card(definition["name"], _structure_icon(kind), float(building["health"]), simulation.building_max_health(building), stats)
 
 
@@ -1365,6 +1368,8 @@ func _set_card(title: String, icon: String, current_health: float, max_health: f
 	selection_stats.visible = not description.is_empty()
 	if info.text != title:
 		info.text = title
+		var title_width := info.get_theme_font("font").get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 42).x
+		info.add_theme_font_size_override("font_size", clampi(floori(42.0 * 460.0 / maxf(1, title_width)), 25, 42))
 	if selection_stats.text != description:
 		selection_stats.text = description
 	portrait.show_mark(icon)
@@ -1497,7 +1502,10 @@ func _make_building_body(cell: Vector2i, building: Dictionary, memory: bool) -> 
 	body.rotation.y = turns * PI * 0.5
 	if not memory and definition.has("health"):
 		var roof_height := float(body.get_meta("gate_top", shape.size.y))
-		_add_health_bar(body, minf(mesh.size.x, 2.25), roof_height + 0.22)
+		# Allow for the back half of the roof in the angled camera view.
+		var depth := shape.size.z if turns % 2 == 0 else shape.size.x
+		var clearance := minf(1.35, depth * 0.58) if kind not in ["gate", "wall"] else 0.0
+		_add_health_bar(body, minf(mesh.size.x, 2.25), roof_height + 0.22 + clearance)
 		body.get_meta("health").rotation.y = -body.rotation.y
 	body.set_meta("anchor", cell)
 	body.set_meta("level", level)
@@ -1896,7 +1904,9 @@ func _refresh_visibility(alpha: float = 0.0) -> void:
 		var body: StaticBody3D = building_bodies[cell]
 		var building: Dictionary = simulation.buildings[cell]
 		if body.has_meta("health"):
-			_update_health_bar(body, float(building["health"]), simulation.building_max_health(building), body == selected_building)
+			var bar: WorldHealth = body.get_meta("health")
+			bar.refresh(float(building["health"]), simulation.building_max_health(building),
+				body == selected_building, simulation.upgrades.get(cell, {}))
 		var visible_to_player: bool = active_player != 2 or building["owner"] == 2 or simulation.hunter_can_see(Vector2(body.position.x, body.position.z))
 		_set_body_visibility(body, visible_to_player)
 		if visible_to_player and building["kind"] == "mill":
@@ -2235,14 +2245,7 @@ func _effect_summary(unit: Unit) -> String:
 
 
 func _structure_icon(kind: String) -> String:
-	var definition: Dictionary = simulation.content["buildings"][kind]
-	if definition.has("damage"):
-		return "tower"
-	if kind in ["mine", "mill", "crystal", "repair", "research", "elf_shop", "barracks", "hunter_camp"]:
-		return "camp"
-	if kind == "watch":
-		return "tower"
-	return kind
+	return "camp" if kind == "hunter_camp" else kind
 
 
 func _tower_color(kind: String) -> Color:

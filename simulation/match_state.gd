@@ -702,8 +702,10 @@ func build_error(player_id: int, action: String, cell: Vector2i, turns: int = 0,
 	var definition: Dictionary = content["buildings"][kind]
 	if tech_level(player_id) < int(definition.get("tech", 0)):
 		return "Требуется ратуша уровня %d" % int(definition["tech"])
-	if not planned and not _can_pay(player_id, _price(definition)):
-		return "Не хватает ресурсов"
+	if not planned:
+		var shortage := resource_shortage(player_id, _price(definition))
+		if not shortage.is_empty():
+			return shortage
 	if kind == "gate":
 		cell = terrain.gate_anchor_at(cell)
 	var area := _building_area(cell, kind, placement_turns(cell, kind, turns))
@@ -956,8 +958,15 @@ func _price(definition: Dictionary) -> Dictionary:
 	}
 
 
-func _can_pay(player_id: int, price: Dictionary) -> bool:
-	return gold[player_id] >= price["gold"] and wood[player_id] >= price["wood"] and crystals[player_id] >= price["crystals"]
+func resource_shortage(player_id: int, price: Dictionary) -> String:
+	var missing := PackedStringArray()
+	var amounts := {"gold": gold[player_id], "wood": wood[player_id], "crystals": crystals[player_id]}
+	const NAMES := {"gold": "золота", "wood": "древесины", "crystals": "кристаллов"}
+	for resource: String in NAMES:
+		var debt := int(price.get(resource, 0)) - floori(amounts[resource])
+		if debt > 0:
+			missing.append("%s — %d" % [NAMES[resource], debt])
+	return "" if missing.is_empty() else "Не хватает " + ", ".join(missing)
 
 
 func _pay(player_id: int, price: Dictionary, multiplier: int = 1) -> void:
@@ -984,13 +993,15 @@ func best_building_level(player_id: int, kind: String) -> int:
 func building_order_info(player: int, cell: Vector2i, action: String, key: String = "") -> Dictionary:
 	var anchor := building_anchor(cell)
 	var info := Development.plan(self, player, anchor, action, key, true)
-	if not info["error"].is_empty():
+	if not info.has("price"):
 		return info
 	var waiting: Array = building_orders.get(anchor, [])
-	if waiting.size() + int(upgrades.has(anchor)) >= BUILDING_QUEUE_LIMIT:
+	if info["error"].is_empty() and waiting.size() + int(upgrades.has(anchor)) >= BUILDING_QUEUE_LIMIT:
 		info["error"] = "Очередь заполнена · %d заказов" % BUILDING_QUEUE_LIMIT
-	elif not _can_pay(player, info["price"]):
-		info["error"] = "Не хватает ресурсов"
+	var shortage := resource_shortage(player, info["price"])
+	if not shortage.is_empty():
+		info["shortage"] = shortage
+		info["error"] = shortage if info["error"].is_empty() else info["error"] + "\n" + shortage
 	return info
 
 

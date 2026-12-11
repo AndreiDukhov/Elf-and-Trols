@@ -25,6 +25,7 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 	var duration: int = state.upgrade_duration()
 	var price: Dictionary
 	var job := action
+	var requirement := ""
 	match action:
 		"upgrade_building", "upgrade_camp":
 			if action == "upgrade_camp" and kind != "camp":
@@ -36,9 +37,7 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 			var requirements: Dictionary = definition.get("upgrade_requirements", {}).get(str(level + 1), {})
 			if kind == "wall":
 				requirements = {"camp": ceili(float(level + 1) / 2.0)} if level >= 2 else {}
-			var reason := _requirement_error(state, owner, requirements)
-			if not reason.is_empty():
-				return {"error": reason}
+			requirement = _requirement_error(state, owner, requirements)
 			var upgrade_number := level - int(definition.get("starting_level", 1)) + 1
 			var amount := int(definition["upgrade_cost_per_level"]) * upgrade_number if definition.has("upgrade_cost_per_level") else int(definition["upgrade_cost"])
 			var timber := int(definition.get("upgrade_wood_cost_per_level", 0)) * upgrade_number
@@ -54,7 +53,7 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 				return {"error": "Исследование уже изучено или заказано"}
 			var required: int = state.research_lab_level(key, rank)
 			if level < required:
-				return {"error": "Исследовательский центр · нужен уровень %d" % required}
+				requirement = "Исследовательский центр · нужен уровень %d" % required
 			price = state.research_price(owner, key, rank)
 			if price.is_empty():
 				return {"error": "Нет доступного ранга"}
@@ -67,11 +66,11 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 			if level != 1:
 				return {"error": "Специализация доступна только башне I уровня"}
 			var tech := int(variant.get("tech", 0))
-			if state.tech_level(owner) < tech:
-				return {"error": "Ратуша · нужен уровень %d" % tech}
 			var unlock: String = variant.get("research_key", "")
-			if not unlock.is_empty() and state.research_rank(owner, unlock) == 0:
-				return {"error": "Требуется исследование «%s»" % state.content["research"][unlock]["name"]}
+			if state.tech_level(owner) < tech:
+				requirement = "Ратуша · нужен уровень %d" % tech
+			elif not unlock.is_empty() and state.research_rank(owner, unlock) == 0:
+				requirement = "Требуется исследование «%s»" % state.content["research"][unlock]["name"]
 			price = state._price(variant)
 		"hire_infantry", "hire_wolf":
 			var wolf := action == "hire_wolf"
@@ -140,7 +139,7 @@ static func plan(state, owner: int, cell: Vector2i, action: String, key: String,
 			price = state._price(item)
 		_:
 			return {"error": "Неизвестный заказ"}
-	return {"error": "", "type": action, "job": job, "key": key, "remaining": duration, "duration": duration,
+	return {"error": requirement, "type": action, "job": job, "key": key, "remaining": duration, "duration": duration,
 		"price": price, "owner": owner, "building": kind, "level": level + int(job == "upgrade")}
 
 

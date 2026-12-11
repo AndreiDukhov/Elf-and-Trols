@@ -2,11 +2,6 @@ extends VBoxContainer
 
 const MatchState = preload("res://simulation/match_state.gd")
 const RtsIcon = preload("res://view/rts_icon.gd")
-const RESEARCH_ICONS := {
-	"damage": "stat:power", "rate": "stat:tempo", "armor": "stat:armor",
-	"repair": "hammer", "economy": "coins", "range": "signal", "resist": "rune",
-	"arcane_unlock": "orb", "poison_unlock": "poison_flask",
-}
 
 var slots: HFlowContainer
 var caption: Label
@@ -58,14 +53,15 @@ func _ready() -> void:
 		if index == 0:
 			progress = ProgressBar.new()
 			progress.position = Vector2(3, 42)
-			progress.size = Vector2(37, 4)
 			progress.max_value = 1.0
 			progress.step = 0.0
 			progress.show_percentage = false
+			progress.add_theme_font_size_override("font_size", 1)
 			progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			progress.add_theme_stylebox_override("background", _frame(Color("#211b1c"), Color("#211b1c")))
-			progress.add_theme_stylebox_override("fill", _frame(Color("#ddb569"), Color("#ddb569")))
+			progress.add_theme_stylebox_override("fill", _frame(Color("#349bff"), Color("#349bff")))
 			slot.add_child(progress)
+			progress.size = Vector2(37, 4)
 	hide()
 
 
@@ -130,7 +126,7 @@ func _presentation(content: Dictionary, job: Dictionary) -> Array:
 			var kind: String = job["building"]
 			return ["%s · уровень %d" % [content["buildings"][kind]["name"], job["level"]], kind, str(job["level"])]
 		"research":
-			return [content["research"][key]["name"], RESEARCH_ICONS[key], ""]
+			return [content["research"][key]["name"], "study:" + key, ""]
 		"specialize":
 			return ["Специализация · %s" % content["buildings"][key]["name"], key, ""]
 		"hire_engineer":
@@ -145,7 +141,7 @@ func _presentation(content: Dictionary, job: Dictionary) -> Array:
 			return [content["units"]["champion"]["name"], "champion", ""]
 		"elf_purchase":
 			var item: Dictionary = content["elf_supplies"][key]
-			return [item["name"], item["icon"], ""]
+			return [item["name"], "supply:" + key, ""]
 	return ["", "", ""]
 
 
