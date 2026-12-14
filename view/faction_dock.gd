@@ -139,7 +139,7 @@ func configure(match_view) -> void:
 	rail_buttons[2].pressed.connect(game._clear_selected_queue)
 	var focus: Button = hud.get_node("FocusElf")
 	focus.get_node("Portrait").hide()
-	fit()
+	# First refresh fits the dock after inactive command grids have been hidden.
 
 
 func _lettering(label: Label, pixels: int) -> void:
@@ -192,8 +192,9 @@ func _size_cell(button: Button, side: int) -> void:
 
 func _local(control: Control, rect: Rect2) -> void:
 	control.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	control.position = rect.position
+	# In 4.8 changing size can move a Control according to its grow direction.
 	control.size = rect.size
+	control.position = rect.position
 
 
 func _on_screen(control: Control, rect: Rect2) -> void:

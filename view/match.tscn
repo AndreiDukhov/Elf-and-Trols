@@ -114,7 +114,6 @@ offset_left = 174.0
 offset_top = -160.0
 offset_right = -475.0
 offset_bottom = -15.0
-grow_vertical = 0
 theme_override_styles/panel = SubResource("Card")
 
 [node name="Row" type="Control" parent="HUD/Selection"]
@@ -270,7 +269,6 @@ offset_left = -278.0
 offset_top = -160.0
 offset_right = -12.0
 offset_bottom = -15.0
-grow_vertical = 0
 theme_override_styles/panel = SubResource("Card")
 script = ExtResource("7")
 
