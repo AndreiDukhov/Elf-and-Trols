@@ -48,6 +48,7 @@ func _ready() -> void:
 	_toggle(general, "Клавиши движения камеры", "arrow_keys")
 	_toggle(general, "Инверсия приближения", "invert_zoom")
 	_toggle(general, "Полный экран", "fullscreen")
+	preferences.changed.connect(_sync_fullscreen_button)
 	var controls := VBoxContainer.new()
 	tabs.add_child(controls)
 	tabs.set_tab_title(1, "Клавиши и мышь")
@@ -96,6 +97,10 @@ func _ready() -> void:
 	done.pressed.connect(close_panel)
 	done.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.add_child(done)
+
+
+func _sync_fullscreen_button() -> void:
+	fields["fullscreen"].set_pressed_no_signal(preferences.values["fullscreen"])
 
 
 func open_panel() -> void:

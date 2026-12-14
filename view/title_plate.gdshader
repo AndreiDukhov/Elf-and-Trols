@@ -9,7 +9,7 @@ uniform bool show_icon = true;
 uniform bool version_plate = false;
 const vec2 ATLAS_SIZE = vec2(1672.0, 941.0);
 
-vec3 plate(sampler2D atlas, vec2 p, bool gold) {
+vec2 plate_uv(vec2 p, bool gold) {
 	float left = gold ? 74.0 : 78.0;
 	float right = gold ? 515.0 : 513.0;
 	float x;
@@ -21,7 +21,7 @@ vec3 plate(sampler2D atlas, vec2 p, bool gold) {
 		x = mix(gold ? 382.0 : 411.0, gold ? 435.0 : 464.0, (p.x - 0.1) / 0.8);
 	}
 	float y = gold ? mix(327.0, 405.0, p.y) : mix(503.0, 576.0, p.y);
-	return texture(atlas, vec2(x, y) / ATLAS_SIZE).rgb;
+	return vec2(x, y) / ATLAS_SIZE;
 }
 
 void fragment() {
@@ -30,7 +30,8 @@ void fragment() {
 	float edge = min(min(p.x - bevel, 1.0 - p.x - bevel) * 5.7, min(p.y, 1.0 - p.y));
 	float coverage = smoothstep(-0.005, 0.008, edge);
 	float glow = exp(-max(0.0, -edge) * 29.0) * highlight * 0.67;
-	vec3 metal = mix(plate(TEXTURE, p, false), plate(TEXTURE, p, true), highlight);
+	vec3 metal = mix(texture(TEXTURE, plate_uv(p, false)).rgb,
+		texture(TEXTURE, plate_uv(p, true)).rgb, highlight);
 	if (version_plate) {
 		// Keep the carved ends of the version plaque and sample its clean inset behind live text.
 		float x = p.x < 0.13 ? 1466.0 + p.x * 178.0 : (p.x > 0.87 ? 1648.0 - (1.0-p.x)*178.0 : 1490.0);

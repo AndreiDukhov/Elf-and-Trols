@@ -36,6 +36,19 @@ func _ready() -> void:
 		values[key] = clampf(float(values[key]), 0.0, 1.0)
 	values["camera_speed"] = clampf(float(values["camera_speed"]), 0.4, 2.0)
 	_apply()
+	if DisplayServer.get_name() != "headless":
+		get_window().size_changed.connect(_sync_window_mode, CONNECT_DEFERRED)
+
+
+func _sync_window_mode() -> void:
+	# Godot 4.8 can switch modes via ui_toggle_fullscreen outside this panel.
+	var mode := get_window().mode
+	if mode == Window.MODE_MINIMIZED:
+		return
+	var fullscreen := mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]
+	if values["fullscreen"] != fullscreen:
+		values["fullscreen"] = fullscreen
+		changed.emit()
 
 
 func update(key: String, value: Variant) -> void:
@@ -159,8 +172,9 @@ func _apply() -> void:
 	AudioServer.set_bus_volume_db(master, linear_to_db(maxf(0.001, float(values["master"]))))
 	if DisplayServer.get_name() != "headless":
 		var window := get_window()
-		if values["fullscreen"] and window.mode != Window.MODE_FULLSCREEN:
+		var fullscreen := window.mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]
+		if values["fullscreen"] and not fullscreen:
 			window.mode = Window.MODE_FULLSCREEN
-		elif not values["fullscreen"] and window.mode == Window.MODE_FULLSCREEN:
+		elif not values["fullscreen"] and fullscreen:
 			window.mode = Window.MODE_WINDOWED
 	changed.emit()
