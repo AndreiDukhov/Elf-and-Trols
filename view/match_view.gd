@@ -1424,7 +1424,9 @@ func _make_construction() -> void:
 		elif kind == "hunter_camp":
 			height = 3.12
 		elif kind == "research":
-			height = 2.45
+			height = SceneDetails.ResearchCenter.height(1, width)
+		elif kind == "barracks":
+			height = SceneDetails.Barracks.height(1, width)
 		shape.size = Vector3(width, height, width)
 		extra_meshes[kind] = shape
 	ghost_material = _material(Color.WHITE, true)
@@ -1476,8 +1478,6 @@ func _make_building_body(cell: Vector2i, building: Dictionary, memory: bool) -> 
 		"wall":
 			var palette: Array[Color] = [Color("#967d5d"), Color("#ad9576"), Color("#97a297"), Color("#768e99"), Color("#a296c7"), Color("#92c5b8")]
 			color = palette[clampi(int(building["level"]) - 1, 0, palette.size() - 1)]
-		"research":
-			color = Color("#806da7")
 		"elf_shop":
 			color = Color("#8aaf86")
 		"repair":
@@ -1486,7 +1486,9 @@ func _make_building_body(cell: Vector2i, building: Dictionary, memory: bool) -> 
 	shape.size = mesh.size
 	var level := int(building["level"])
 	if kind == "research":
-		shape.size.y *= 1.34
+		shape.size.y = SceneDetails.ResearchCenter.height(level, minf(mesh.size.x, mesh.size.z))
+	elif kind == "barracks":
+		shape.size.y = SceneDetails.Barracks.height(level, minf(mesh.size.x, mesh.size.z))
 	elif kind == "camp":
 		shape.size.y = SceneDetails.town_hall_height(level, minf(mesh.size.x, mesh.size.z))
 	elif kind == "mill":
@@ -1505,6 +1507,9 @@ func _make_building_body(cell: Vector2i, building: Dictionary, memory: bool) -> 
 		# Allow for the back half of the roof in the angled camera view.
 		var depth := shape.size.z if turns % 2 == 0 else shape.size.x
 		var clearance := minf(1.35, depth * 0.58) if kind not in ["gate", "wall"] else 0.0
+		if kind in ["research", "barracks"]:
+			# The tallest details sit near the middle of the roof.
+			clearance = depth * 0.32
 		_add_health_bar(body, minf(mesh.size.x, 2.25), roof_height + 0.22 + clearance)
 		body.get_meta("health").rotation.y = -body.rotation.y
 	body.set_meta("anchor", cell)
@@ -1912,6 +1917,12 @@ func _refresh_visibility(alpha: float = 0.0) -> void:
 		if visible_to_player and building["kind"] == "mill":
 			var offset := posmod(cell.x * 17 + cell.y * 11, 34) * 0.1
 			SceneDetails.animate_sawmill(body, seconds + offset)
+		elif visible_to_player and building["kind"] == "research":
+			var center: SceneDetails.ResearchCenter = body.get_node("ResearchCenter")
+			center.sample(seconds + posmod(cell.x * 17 + cell.y * 11, 66) * 0.1, simulation.upgrades.get(cell, {}))
+		elif visible_to_player and building["kind"] == "barracks":
+			var hall: MeshInstance3D = body.get_meta("barracks_hall")
+			hall.set_instance_shader_parameter("training", float(simulation.upgrades.has(cell)))
 		elif visible_to_player and building["kind"] == "mine" and int(building["level"]) >= 3:
 			var mine: SceneDetails.GoldMine = body.get_node("GoldMine")
 			mine.sample(seconds + posmod(cell.x * 17 + cell.y * 11, 61) * 0.1)

@@ -1,8 +1,22 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://view/menu.gd" id="1"]
 [ext_resource type="Script" path="res://view/session_setup.gd" id="2"]
-[ext_resource type="Texture2D" path="res://view/human_menu_background.png" id="3"]
+[ext_resource type="Texture2D" path="res://view/title_art/gate_assault.png" id="3"]
+
+[ext_resource type="Texture2D" path="res://view/title_art/trollbound.png" id="4"]
+
+[ext_resource type="PackedScene" path="res://view/lan_browser.tscn" id="5"]
+
+[sub_resource type="Gradient" id="Gradient_Shadow"]
+offsets = PackedFloat32Array(0, 0.55, 1)
+colors = PackedColorArray(0.035, 0.022, 0.013, 0.50, 0.035, 0.022, 0.013, 0.32, 0.035, 0.022, 0.013, 0)
+
+[sub_resource type="GradientTexture2D" id="Texture_Shadow"]
+gradient = SubResource("Gradient_Shadow")
+width = 256
+height = 4
+fill_to = Vector2(1, 0)
 
 [node name="Menu" type="Control"]
 layout_mode = 3
@@ -25,74 +39,84 @@ texture = ExtResource("3")
 expand_mode = 1
 stretch_mode = 6
 
-[node name="Front" type="PanelContainer" parent="."]
-custom_minimum_size = Vector2(296, 0)
+[node name="Front" type="Control" parent="."]
 layout_mode = 1
-anchor_right = 0.335
+anchors_preset = 15
+anchor_right = 1.0
 anchor_bottom = 1.0
-grow_vertical = 2
+mouse_filter = 2
 
-[node name="Inset" type="MarginContainer" parent="Front"]
-layout_mode = 2
-theme_override_constants/margin_left = 28
-theme_override_constants/margin_right = 28
-theme_override_constants/margin_top = 18
-theme_override_constants/margin_bottom = 18
+[node name="Shadow" type="TextureRect" parent="Front"]
+anchor_right = 0.51
+anchor_bottom = 1.0
+mouse_filter = 2
+texture = SubResource("Texture_Shadow")
+expand_mode = 1
+
+[node name="Inset" type="Control" parent="Front"]
+mouse_filter = 2
+
+[node name="Logo" type="TextureRect" parent="Front/Inset"]
+offset_left = 15.0
+offset_top = 54.0
+offset_right = 572.0
+offset_bottom = 318.0
+mouse_filter = 2
+texture = ExtResource("4")
+expand_mode = 1
+stretch_mode = 5
 
 [node name="Content" type="VBoxContainer" parent="Front/Inset"]
-layout_mode = 2
-alignment = 1
-theme_override_constants/separation = 10
-
-[node name="Title" type="Label" parent="Front/Inset/Content"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 48
-theme_override_constants/line_spacing = -4
-text = "ЛЮДИ
-И ТРОЛЛЬ"
-
-[node name="Divider" type="ColorRect" parent="Front/Inset/Content"]
-custom_minimum_size = Vector2(0, 2)
-layout_mode = 2
+offset_left = 69.0
+offset_top = 322.0
+offset_right = 521.0
+offset_bottom = 838.0
+theme_override_constants/separation = 1
 mouse_filter = 2
-color = Color(0.76, 0.54, 0.31, 0.76)
 
 [node name="Solo" type="Button" parent="Front/Inset/Content"]
-custom_minimum_size = Vector2(0, 51)
+custom_minimum_size = Vector2(452, 86)
 layout_mode = 2
 alignment = 0
 text = "Соло-режим"
 
 [node name="Online" type="Button" parent="Front/Inset/Content"]
-custom_minimum_size = Vector2(0, 51)
+custom_minimum_size = Vector2(452, 86)
 layout_mode = 2
 alignment = 0
 text = "Мультиплеер"
-disabled = true
 
 [node name="Lan" type="Button" parent="Front/Inset/Content"]
-custom_minimum_size = Vector2(0, 51)
+custom_minimum_size = Vector2(452, 86)
 layout_mode = 2
 alignment = 0
 text = "Локальная игра"
 
 [node name="Customize" type="Button" parent="Front/Inset/Content"]
-custom_minimum_size = Vector2(0, 51)
+custom_minimum_size = Vector2(452, 86)
 layout_mode = 2
 alignment = 0
 text = "Внешность строителя"
 
 [node name="Settings" type="Button" parent="Front/Inset/Content"]
-custom_minimum_size = Vector2(0, 51)
+custom_minimum_size = Vector2(452, 86)
 layout_mode = 2
 alignment = 0
 text = "Настройки"
 
 [node name="Quit" type="Button" parent="Front/Inset/Content"]
-custom_minimum_size = Vector2(0, 51)
+custom_minimum_size = Vector2(452, 86)
 layout_mode = 2
 alignment = 0
 text = "Выход"
+
+[node name="Shade" type="ColorRect" parent="."]
+visible = false
+layout_mode = 1
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.035, 0.023, 0.015, 0.47)
+mouse_filter = 2
 
 [node name="Center" type="CenterContainer" parent="."]
 visible = false
@@ -128,7 +152,7 @@ layout_mode = 2
 [node name="Label" type="Label" parent="Center/Panel/Margin/Content/Participants"]
 layout_mode = 2
 size_flags_horizontal = 3
-text = "Участники"
+text = "Участники с ботами"
 
 [node name="Count" type="SpinBox" parent="Center/Panel/Margin/Content/Participants"]
 layout_mode = 2
@@ -155,6 +179,9 @@ layout_mode = 2
 size_flags_horizontal = 3
 placeholder_text = "IP хозяина"
 text = "127.0.0.1"
+
+[node name="PortLabel" type="Label" parent="Center/Panel/Margin/Content/NetworkAddress"]
+text = "Порт"
 
 [node name="Port" type="SpinBox" parent="Center/Panel/Margin/Content/NetworkAddress"]
 layout_mode = 2
@@ -224,54 +251,5 @@ mouse_filter = 2
 theme_override_colors/font_color = Color(0.95, 0.85, 0.71, 1)
 theme_override_font_sizes/font_size = 14
 
-[node name="ServerBrowser" type="CenterContainer" parent="."]
+[node name="ServerBrowser" parent="." instance=ExtResource("5")]
 visible = false
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-
-[node name="Panel" type="PanelContainer" parent="ServerBrowser"]
-custom_minimum_size = Vector2(505, 0)
-layout_mode = 2
-
-[node name="Margin" type="MarginContainer" parent="ServerBrowser/Panel"]
-layout_mode = 2
-theme_override_constants/margin_left = 24
-theme_override_constants/margin_top = 22
-theme_override_constants/margin_right = 24
-theme_override_constants/margin_bottom = 22
-
-[node name="Content" type="VBoxContainer" parent="ServerBrowser/Panel/Margin"]
-layout_mode = 2
-theme_override_constants/separation = 10
-
-[node name="Title" type="Label" parent="ServerBrowser/Panel/Margin/Content"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 24
-text = "Серверы в локальной сети"
-
-[node name="List" type="ItemList" parent="ServerBrowser/Panel/Margin/Content"]
-custom_minimum_size = Vector2(0, 206)
-layout_mode = 2
-text_overrun_behavior = 3
-
-[node name="Status" type="Label" parent="ServerBrowser/Panel/Margin/Content"]
-layout_mode = 2
-theme_override_font_sizes/font_size = 13
-theme_override_colors/font_color = Color(0.79, 0.68, 0.55, 1)
-
-[node name="Actions" type="HBoxContainer" parent="ServerBrowser/Panel/Margin/Content"]
-layout_mode = 2
-theme_override_constants/separation = 8
-
-[node name="Back" type="Button" parent="ServerBrowser/Panel/Margin/Content/Actions"]
-layout_mode = 2
-size_flags_horizontal = 3
-text = "Назад"
-
-[node name="Join" type="Button" parent="ServerBrowser/Panel/Margin/Content/Actions"]
-layout_mode = 2
-size_flags_horizontal = 3
-text = "Войти в лобби"
-disabled = true

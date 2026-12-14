@@ -115,7 +115,6 @@ func configure(match_view) -> void:
 			button.add_theme_font_size_override("font_size", 21)
 	if game.active_player != 2:
 		var menu_theme := HumanMenu.theme()
-		game.settings.theme = menu_theme
 		game.tactics.theme = menu_theme
 		game.hunter_hud.theme = menu_theme
 		hud.get_node("Result").add_theme_stylebox_override("panel", HumanMenu.plate("panel"))

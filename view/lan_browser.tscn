@@ -1,0 +1,132 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://view/lan_browser.gd" id="1"]
+[ext_resource type="Texture2D" path="res://view/title_art/trollbound.png" id="2"]
+
+[node name="ServerBrowser" type="CenterContainer"]
+visible = false
+anchor_right = 1
+anchor_bottom = 1
+script = ExtResource("1")
+
+[node name="Panel" type="PanelContainer" parent="."]
+custom_minimum_size = Vector2(620,560)
+
+[node name="Body" type="VBoxContainer" parent="Panel"]
+theme_override_constants/separation = 12
+
+[node name="Header" type="HBoxContainer" parent="Panel/Body"]
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Panel/Body/Header"]
+text = "Локальные серверы"
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 32
+
+[node name="Crest" type="TextureRect" parent="Panel/Body/Header"]
+texture = ExtResource("2")
+custom_minimum_size = Vector2(97,48)
+expand_mode = 1
+stretch_mode = 5
+mouse_filter = 2
+
+[node name="Rule" type="HSeparator" parent="Panel/Body"]
+
+[node name="Columns" type="HBoxContainer" parent="Panel/Body"]
+size_flags_vertical = 3
+theme_override_constants/separation = 14
+
+[node name="Results" type="VBoxContainer" parent="Panel/Body/Columns"]
+size_flags_horizontal = 3
+
+[node name="ListArea" type="Control" parent="Panel/Body/Columns/Results"]
+size_flags_vertical = 3
+
+[node name="Servers" type="Tree" parent="Panel/Body/Columns/Results/ListArea"]
+unique_name_in_owner = true
+anchor_right = 1
+anchor_bottom = 1
+hide_root = true
+columns = 3
+column_titles_visible = true
+select_mode = 1
+
+[node name="Empty" type="Label" parent="Panel/Body/Columns/Results/ListArea"]
+unique_name_in_owner = true
+anchor_right = 1
+anchor_bottom = 1
+offset_left = 15
+offset_right = -15
+offset_top = 30
+autowrap_mode = 3
+horizontal_alignment = 1
+vertical_alignment = 1
+mouse_filter = 2
+
+[node name="Actions" type="VBoxContainer" parent="Panel/Body/Columns"]
+custom_minimum_size = Vector2(179, 0)
+theme_override_constants/separation = 8
+
+[node name="Filter" type="Button" parent="Panel/Body/Columns/Actions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0,39)
+text = "Фильтр"
+toggle_mode = true
+
+[node name="Filters" type="VBoxContainer" parent="Panel/Body/Columns/Actions"]
+unique_name_in_owner = true
+visible = false
+theme_override_constants/separation = 5
+
+[node name="SearchName" type="LineEdit" parent="Panel/Body/Columns/Actions/Filters"]
+unique_name_in_owner = true
+placeholder_text = "Название сервера"
+clear_button_enabled = true
+
+[node name="Occupancy" type="OptionButton" parent="Panel/Body/Columns/Actions/Filters"]
+unique_name_in_owner = true
+
+[node name="Compatible" type="CheckBox" parent="Panel/Body/Columns/Actions/Filters"]
+unique_name_in_owner = true
+text = "Моя версия"
+
+[node name="Refresh" type="Button" parent="Panel/Body/Columns/Actions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0,39)
+text = "Обновить"
+
+[node name="Join" type="Button" parent="Panel/Body/Columns/Actions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0,39)
+text = "Присоединиться"
+visible = false
+
+[node name="Space" type="Control" parent="Panel/Body/Columns/Actions"]
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="Direct" type="Button" parent="Panel/Body/Columns/Actions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0,39)
+text = "Войти по IP"
+
+[node name="Create" type="Button" parent="Panel/Body/Columns/Actions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0,39)
+text = "Создать сервер"
+
+[node name="FooterLine" type="HSeparator" parent="Panel/Body"]
+
+[node name="Footer" type="HBoxContainer" parent="Panel/Body"]
+theme_override_constants/separation = 10
+
+[node name="Status" type="Label" parent="Panel/Body/Footer"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 14
+
+[node name="Back" type="Button" parent="Panel/Body/Footer"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(112,38)
+text = "Назад"

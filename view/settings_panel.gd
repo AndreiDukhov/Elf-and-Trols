@@ -16,7 +16,7 @@ var capturing: String = ""
 func _ready() -> void:
 	preferences = get_node("/root/PlayerSettings")
 	hide()
-	theme = StoneSkin.theme()
+	theme = preload("res://view/title_theme.gd").theme()
 	color = Color(0.07, 0.055, 0.055, 0.88)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center := CenterContainer.new()

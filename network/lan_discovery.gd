@@ -32,6 +32,7 @@ func stop_advertising() -> void:
 
 
 func search() -> bool:
+	_next_query = 0
 	if _client != null:
 		return true
 	var socket := PacketPeerUDP.new()
@@ -39,7 +40,6 @@ func search() -> bool:
 		return false
 	socket.set_broadcast_enabled(true)
 	_client = socket
-	_next_query = 0
 	return true
 
 

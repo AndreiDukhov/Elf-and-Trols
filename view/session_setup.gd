@@ -27,7 +27,7 @@ var _back: Button
 func configure(presets: Dictionary) -> void:
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size.x = 510.0
-	panel.add_theme_stylebox_override("panel", StoneSkin.panel(24))
+	panel.add_theme_stylebox_override("panel", preload("res://view/title_theme.gd").panel(24))
 	add_child(panel)
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 10)
@@ -122,7 +122,7 @@ func open(is_networked: bool, is_host: bool = false) -> void:
 	_solo_row.visible = not networked
 	test_mode.visible = not networked
 	test_mode.set_pressed_no_signal(false)
-	_title.text = "Голосование перед матчем" if networked else "Локальный матч"
+	_title.text = "Голосование перед матчем" if networked else "Соло-режим"
 	_confirm.text = "Подтвердить голос" if networked else "Начать матч"
 	_back.text = "Назад" if not networked else ("Отменить запуск" if is_host else "Покинуть лобби")
 	for button: Button in _choices:

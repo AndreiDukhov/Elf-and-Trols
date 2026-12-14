@@ -5,6 +5,7 @@ signal closed()
 const Details := preload("res://view/scene_details.gd")
 const ElfAppearance := preload("res://data/elf_appearance.gd")
 const StoneSkin := preload("res://view/stone_skin.gd")
+const TitleTheme := preload("res://view/title_theme.gd")
 
 @onready var preferences: Node = get_node("/root/PlayerSettings")
 var _choices := {}
@@ -18,13 +19,13 @@ var _dragging := false
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	color = Color(0.035, 0.027, 0.022, 0.78)
-	theme = StoneSkin.theme()
+	color = Color(0.035, 0.027, 0.022, 0.16)
+	theme = TitleTheme.theme()
 	var center := CenterContainer.new()
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", StoneSkin.panel(19))
+	panel.add_theme_stylebox_override("panel", TitleTheme.panel(19))
 	center.add_child(panel)
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 13)
