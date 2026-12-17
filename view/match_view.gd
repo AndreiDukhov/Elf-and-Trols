@@ -822,7 +822,7 @@ func _make_unit(player_id: int) -> void:
 
 
 func _add_body(shape: Shape3D, fallback: Mesh, material: Material, definition: Dictionary, center_y: float, kind: String,
-		level: int = 1, appearance: Dictionary = {}, supplied: bool = false) -> StaticBody3D:
+		level: int = 1, appearance: Dictionary = {}, supplied: bool = false, shop: String = "attack") -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.set_meta("definition", definition)
 	add_child(body)
@@ -846,7 +846,7 @@ func _add_body(shape: Shape3D, fallback: Mesh, material: Material, definition: D
 			var rig := SceneDetails.make_supplied_unit(body, center_y * 2.0, material.albedo_color, kind == "hunter", appearance) if supplied else SceneDetails.make_unit(body, center_y * 2.0, material.albedo_color, kind == "hunter", appearance)
 			body.set_meta("rig", rig)
 		else:
-			SceneDetails.make_building(body, kind, (fallback as BoxMesh).size, material.albedo_color, level)
+			SceneDetails.make_building(body, kind, (fallback as BoxMesh).size, material.albedo_color, level, shop)
 	return body
 
 
@@ -1459,6 +1459,12 @@ func _sync_building(cell: Vector2i) -> void:
 		building_bodies[cell] = _make_building_body(cell, simulation.buildings[cell], false)
 
 
+func _shop_stage() -> int:
+	# All merchants follow the fortress visually, without gating their stock.
+	var fortress: Dictionary = simulation.buildings.get(simulation.hunter_camp, {})
+	return clampi(int(fortress.get("level", 1)), 1, SceneDetails.TradeBuilding.LODGES.size())
+
+
 func _make_building_body(cell: Vector2i, building: Dictionary, memory: bool) -> StaticBody3D:
 	var kind: String = building["kind"]
 	var definition: Dictionary = simulation.content["buildings"][kind]
@@ -1485,6 +1491,7 @@ func _make_building_body(cell: Vector2i, building: Dictionary, memory: bool) -> 
 	var shape := BoxShape3D.new()
 	shape.size = mesh.size
 	var level := int(building["level"])
+	var stage := _shop_stage() if kind == "shop" else level
 	if kind == "research":
 		shape.size.y = SceneDetails.ResearchCenter.height(level, minf(mesh.size.x, mesh.size.z))
 	elif kind == "barracks":
@@ -1495,11 +1502,12 @@ func _make_building_body(cell: Vector2i, building: Dictionary, memory: bool) -> 
 		shape.size.y = SceneDetails.SAWMILL_HEIGHT * minf(mesh.size.x, mesh.size.z)
 	elif kind == "mine":
 		shape.size.y = SceneDetails.GoldMine.height(level, minf(mesh.size.x, mesh.size.z))
-	elif kind == "crystal":
-		shape.size.y = SceneDetails.crystal_height(level)
+	elif kind in ["crystal", "shop"]:
+		shape.size.y = SceneDetails.TradeBuilding.height(kind, stage, minf(mesh.size.x, mesh.size.z))
 	elif definition.has("damage") or kind == "watch":
 		shape.size.y = SceneDetails.tower_height(kind, level)
-	var body := _add_body(shape, mesh, _material(_tower_color(kind) if definition.has("damage") and kind != "tower" else color), definition, shape.size.y * 0.5, kind, level)
+	var material := _material(_tower_color(kind) if definition.has("damage") and kind != "tower" else color)
+	var body := _add_body(shape, mesh, material, definition, shape.size.y * 0.5, kind, stage, {}, false, building.get("shop", "attack"))
 	var turns := int(building.get("turns", simulation.placement_turns(cell, kind, 0)))
 	body.rotation.y = turns * PI * 0.5
 	if not memory and definition.has("health"):
@@ -1529,8 +1537,9 @@ func _make_building_body(cell: Vector2i, building: Dictionary, memory: bool) -> 
 		body.set_meta("gate_swing_direction", -1.0 if positive > negative + 0.08 else 1.0)
 		SceneDetails.pose_gate(body, float(building["open"]))
 	if kind == "shop":
+		body.set_meta("shop_stage", stage)
 		var shop: Dictionary = simulation.hunter_outpost["shops"][building["shop"]]
-		SceneDetails.mark_shop(body, shop["name"], color)
+		SceneDetails.mark_shop(body, shop["name"], color, shape.size.y)
 	if memory:
 		body.collision_layer = 0
 		SceneDetails.tint_memory(body)
@@ -1819,6 +1828,8 @@ func _refresh_building_bodies() -> void:
 			var level_changed := int(node.get_meta("level")) != int(building["level"])
 			var specialized: bool = node.get_meta("kind") != building["kind"]
 			var rebuild: bool = specialized or (level_changed and (building["kind"] in ["wall", "gate", "watch", "repair", "barracks", "camp", "hunter_camp", "research", "mine", "crystal", "elf_shop"] or simulation.content["buildings"][building["kind"]].has("damage")))
+			if building["kind"] == "shop":
+				rebuild = rebuild or int(node.get_meta("shop_stage")) != _shop_stage()
 			if (specialized or level_changed) and building["owner"] == active_player:
 				ui_sounds.play_effect("upgrade")
 			if rebuild:
@@ -1917,6 +1928,9 @@ func _refresh_visibility(alpha: float = 0.0) -> void:
 		if visible_to_player and building["kind"] == "mill":
 			var offset := posmod(cell.x * 17 + cell.y * 11, 34) * 0.1
 			SceneDetails.animate_sawmill(body, seconds + offset)
+		elif visible_to_player and building["kind"] == "crystal":
+			var quarry: SceneDetails.TradeBuilding = body.get_node("TradeBuilding")
+			quarry.sample(seconds + posmod(cell.x * 17 + cell.y * 11, 60) * 0.1)
 		elif visible_to_player and building["kind"] == "research":
 			var center: SceneDetails.ResearchCenter = body.get_node("ResearchCenter")
 			center.sample(seconds + posmod(cell.x * 17 + cell.y * 11, 66) * 0.1, simulation.upgrades.get(cell, {}))

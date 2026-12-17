@@ -9,6 +9,7 @@ const BUILDING_SURFACE := preload("res://view/building_surface.gdshader")
 const Sawmill := preload("res://view/sawmill/sawmill.gltf")
 const SAWMILL_HEIGHT := 0.5791 # Height in the imported model at unit scale.
 const GoldMine := preload("res://view/gold_mine/gold_mine.gd")
+const TradeBuilding := preload("res://view/trade_art/trade_building.gd")
 const TownHall := preload("res://view/town_hall/town_hall.gd")
 const ResearchCenter := preload("res://view/research/research_center.gd")
 const ArcherTower := preload("res://view/archer_tower/archer_tower.gd")
@@ -648,7 +649,7 @@ static func _frustum(parent: Node3D, position: Vector3, top: float, bottom: floa
 	return _part(parent, shape, position, color)
 
 
-static func make_building(parent: Node3D, kind: String, size: Vector3, color: Color, level: int = 1) -> void:
+static func make_building(parent: Node3D, kind: String, size: Vector3, color: Color, level: int = 1, shop: String = "attack") -> void:
 	var height := size.y
 	var width := size.x
 	var depth := size.z
@@ -672,7 +673,7 @@ static func make_building(parent: Node3D, kind: String, size: Vector3, color: Co
 					_surface(_box(parent, Vector3(side * width * 0.35, height * 0.35, 0), Vector3(width * 0.16, height * 0.76, depth * 1.01), STONE.lightened(0.10)), 0)
 			if level >= 5:
 				_box(parent, Vector3(0, height * 0.56, 0), Vector3(width * 0.95, 0.075, depth * 1.025), METAL.lerp(color, 0.25))
-		"shop", "elf_shop":
+		"elf_shop":
 			_surface(_box(parent, Vector3(0, 0.15, 0), Vector3(width * 1.12, 0.30, depth * 1.12), STONE),0)
 			_surface(_box(parent, Vector3(0, 0.39, -0.08), Vector3(width, 0.54, depth * 0.72), TIMBER), 1)
 			for x: float in [-0.43, 0.43]:
@@ -684,16 +685,15 @@ static func make_building(parent: Node3D, kind: String, size: Vector3, color: Co
 			_frustum(parent, Vector3(-width * 0.26, 0.82, depth * 0.36), 0.09, 0.075, 0.18, color.lightened(0.26), 8)
 			_ellipsoid(parent, Vector3(width * 0.19, 0.80, depth * 0.34), Vector3(0.21, 0.14, 0.20), COPPER)
 			_box(parent, Vector3(0, 1.06, depth * 0.52), Vector3(width * 0.63, 0.16, 0.05), color.darkened(0.10))
-			if kind == "elf_shop":
-				for index: int in range(3):
-					var x := (index - 1) * width * 0.33
-					_crystal(parent, Vector3(x, 0.74, depth * 0.48), 0.049, 0.11 + 0.057 * index, Color("#94bde6"))
-				if level >= 2:
-					for side: float in [-1, 1]:
-						_box(parent, Vector3(side * width * 0.38, 0.38, -depth * 0.25), Vector3(0.18, 0.53, 0.24), STONE)
-				if level >= 4:
-					_prism(parent, Vector3(0, 1.53, -0.07), Vector3(width * 0.97, 0.46, depth * 0.63), color.darkened(0.29), 2)
-					_crystal(parent, Vector3(0, 1.48, depth * 0.48), 0.10, 0.28, Color("#aacfef"))
+			for index: int in range(3):
+				var x := (index - 1) * width * 0.33
+				_crystal(parent, Vector3(x, 0.74, depth * 0.48), 0.049, 0.11 + 0.057 * index, Color("#94bde6"))
+			if level >= 2:
+				for side: float in [-1, 1]:
+					_box(parent, Vector3(side * width * 0.38, 0.38, -depth * 0.25), Vector3(0.18, 0.53, 0.24), STONE)
+			if level >= 4:
+				_prism(parent, Vector3(0, 1.53, -0.07), Vector3(width * 0.97, 0.46, depth * 0.63), color.darkened(0.29), 2)
+				_crystal(parent, Vector3(0, 1.48, depth * 0.48), 0.10, 0.28, Color("#aacfef"))
 		"repair":
 			_make_engineer_barracks(parent, size, level)
 		"barracks":
@@ -707,8 +707,11 @@ static func make_building(parent: Node3D, kind: String, size: Vector3, color: Co
 			mine.assemble(level, minf(size.x, size.z))
 		"mill":
 			_make_sawmill(parent, size)
-		"crystal":
-			_make_crystal_quarry(parent, size, level)
+		"crystal", "shop":
+			var trade := TradeBuilding.new()
+			trade.name = "TradeBuilding"
+			parent.add_child(trade)
+			trade.assemble(kind, level, minf(width, depth), shop)
 
 
 static func _market_canopy(parent: Node3D,width: float,depth: float,dye: Color) -> void:
@@ -755,10 +758,6 @@ static func _shutter_window(parent: Node3D,center: Vector3,w: float,h: float) ->
 	_box(parent,center+Vector3(0,h*0.06,0.021),Vector3(w,0.024,0.026),TIMBER)
 
 
-static func crystal_height(level: int) -> float:
-	return [1.32, 1.50, 1.73, 1.99, 2.26, 2.59][clampi(level - 1, 0, 5)]
-
-
 static func _crystal(parent: Node3D, origin: Vector3, radius: float, length: float, tint: Color, tilt := 0.0) -> Node3D:
 	var shard := Node3D.new()
 	shard.position = origin
@@ -781,65 +780,6 @@ static func _beam(parent: Node3D, from: Vector3, to: Vector3, width: float, tint
 	var up := Vector3.RIGHT if absf(direction.normalized().dot(Vector3.UP)) > 0.95 else Vector3.UP
 	beam.basis = Basis.looking_at(direction, up)
 	return beam
-
-
-static func _make_crystal_quarry(parent: Node3D, size: Vector3, level: int) -> void:
-	var width := size.x
-	var depth := size.z
-	var height := crystal_height(level)
-	var slate := STONE.darkened(0.20)
-	var ore := Color("#67badd").lerp(Color("#b497ee"), (level - 1) * 0.17)
-	_surface(_frustum(parent, Vector3(0, 0.125, 0), width * 0.46, width * 0.52, 0.25, slate, 8), 0)
-	_frustum(parent, Vector3(0, 0.25, 0), width * 0.35, width * 0.34, 0.09, Color("#243641"), 8)
-	for index: int in range(7):
-		var angle := index * TAU / 8.0
-		var point := Vector3(sin(angle) * width * 0.405, 0.23, cos(angle) * depth * 0.405)
-		var rock := _frustum(parent, point, 0.11, 0.21, 0.25 + 0.09 * (index % 3), slate.lightened((index % 3) * 0.12), 5)
-		rock.rotation.y = angle
-	for index: int in range(3 + level):
-		var angle := index * 2.39996
-		var radius := 0.12 + (index % 4) * 0.13
-		var point := Vector3(cos(angle) * radius, 0.28, sin(angle) * radius)
-		var shard := _crystal(parent, point, 0.105 + 0.024 * (index % 3), height * 0.37 + 0.12 * (index % 4), ore.lightened((index % 3) * 0.08), cos(angle) * 0.28)
-		shard.rotation.y = angle
-	if level == 1:
-		_beam(parent, Vector3(-width * 0.43, 0.29, 0.43), Vector3(-width * 0.27, 0.69, 0.26), 0.053, TIMBER)
-		_box(parent, Vector3(-width * 0.27, 0.68, 0.26), Vector3(0.25, 0.06, 0.075), TRIM)
-		_box(parent, Vector3(width * 0.29, 0.24, depth * 0.39), Vector3(0.33, 0.25, 0.27), TIMBER)
-		return
-	for side: float in [-1, 1]:
-		var x := side * width * 0.37
-		_beam(parent, Vector3(x, 0.18, depth * 0.32), Vector3(x, 0.22, 0.03), 0.053, TRIM)
-		var frame := TIMBER if level == 2 else METAL
-		_surface(_box(parent, Vector3(x, height * 0.36, -depth * 0.24), Vector3(0.15, height * 0.64, 0.17), frame), 1 if level == 2 else 3)
-		_beam(parent, Vector3(x, 0.31, depth * 0.27), Vector3(x, height * 0.70, -depth * 0.24), 0.085, frame)
-	_box(parent, Vector3(0, height * 0.72, -depth * 0.24), Vector3(width * 0.86, 0.14, 0.18), TIMBER if level == 2 else TRIM)
-	if level == 2:
-		_frustum(parent, Vector3(0, height * 0.72, -depth * 0.14), 0.19, 0.19, 0.08, TIMBER, 12).rotation.x = PI * 0.5
-		_beam(parent, Vector3(0, height * 0.72, -depth * 0.10), Vector3(0, 0.47, 0), 0.025, COPPER.darkened(0.35))
-		return
-	var arm_end := Vector3(width * 0.23, height * 0.87, depth * 0.19)
-	_beam(parent, Vector3(-width * 0.28, height * 0.72, -depth * 0.27), arm_end, 0.12, METAL)
-	_frustum(parent, arm_end - Vector3.UP * 0.22, 0.14, 0.039, 0.42, COPPER, 6)
-	for rung: int in range(5):
-		_box(parent, Vector3(-width * 0.39, 0.26 + rung * 0.19, depth * 0.11), Vector3(0.14, 0.04, 0.28), TRIM)
-	if level >= 4:
-		for side: float in [-1, 1]:
-			var x := side * width * 0.36
-			_frustum(parent, Vector3(x, 0.50, depth * 0.28), 0.18, 0.21, 0.72, slate, 8)
-			for ring: int in range(level - 1):
-				_frustum(parent, Vector3(x, 0.34 + ring * 0.12, depth * 0.28), 0.22, 0.22, 0.051, ore.lerp(COPPER, 0.36), 8)
-	if level >= 5:
-		for side: float in [-1, 1]:
-			var x := side * width * 0.36
-			_beam(parent, Vector3(x, height * 0.73, -depth * 0.24), Vector3(x, height * 0.95, depth * 0.01), 0.15, TRIM)
-			_crystal(parent, Vector3(x, height * 0.75, depth * 0.26), 0.13, 0.37, ore, side * 0.19)
-		_box(parent, Vector3(0, height * 0.94, depth * 0.01), Vector3(width * 0.80, 0.10, 0.25), slate)
-	if level == 6:
-		_crystal(parent, Vector3(0, height * 0.78, 0), 0.25, 0.64, ore)
-		for side: float in [-1, 1]:
-			_beam(parent, Vector3(side * width * 0.33, height * 0.93, 0), Vector3(side * width * 0.26, height * 0.75, depth * 0.31), 0.082, ore)
-			_box(parent, Vector3(side * width * 0.42, 0.29, 0), Vector3(0.20, 0.34, depth * 0.55), METAL)
 
 
 static func _make_sawmill(parent: Node3D, size: Vector3) -> void:
@@ -1365,9 +1305,9 @@ static func tint_memory(node: Node) -> void:
 		tint_memory(child)
 
 
-static func mark_shop(parent: Node3D, title: String, color: Color) -> void:
+static func mark_shop(parent: Node3D, title: String, color: Color, height: float) -> void:
 	var sign := _world_label(title, color.lightened(0.35), 28)
-	sign.position.y = 2.15
+	sign.position.y = height + 1.06
 	parent.add_child(sign)
 
 
